@@ -48,11 +48,11 @@ def extrair_intensidades_por_regiao(mri_norm, gt):
 
 # ------------------------------------------------------------------------------------------------------------
 
-def extrair_caracteristicas_completas(fatia, num_niveis=4, wavelet='haar'):
+def extrair_caracteristicas_completas(fatia, sigma_fixo=1.0, num_niveis=4, wavelet='haar'):
     """
     Extrai o espaço de características multiescala pixel a pixel sem decimação:
     1. Intensidade original (1 feature)
-    2. Pirâmide Gaussiana iterativa: aplica repetidamente o mesmo sigma_fixo=1.0 sobre 
+    2. Pirâmide Gaussiana iterativa: aplica repetidamente o mesmo sigma_fixo sobre 
        a imagem já filtrada (convolução em cascata). Em cada nível extrai:
        - Imagem suavizada acumulada
        - Gradiente de Sobel
@@ -62,7 +62,6 @@ def extrair_caracteristicas_completas(fatia, num_niveis=4, wavelet='haar'):
     
     Total com N níveis: 1 + (N x 3) [+ 4 se wavelet ativa] características por pixel.
     """
-    sigma_fixo = 1.0
     features = []
     
     features.append(fatia.ravel())
@@ -74,11 +73,20 @@ def extrair_caracteristicas_completas(fatia, num_niveis=4, wavelet='haar'):
         img_filtrada = ndimage.gaussian_filter(img_filtrada, sigma=sigma_fixo)
         features.append(img_filtrada.ravel())
         
+        # Gradiente de Sobel: Magnitude e Orientação Direcional contínua (cos e sin)
         gx = ndimage.sobel(img_filtrada, axis=0)
         gy = ndimage.sobel(img_filtrada, axis=1)
         gradiente = np.hypot(gx, gy)
         features.append(gradiente.ravel())
         
+        # Componentes trigonométricas contínuas da orientação angular
+        # epsilon=1e-6 previne divisão por zero em zonas planas
+        cos_theta = gx / (gradiente + 1e-6)
+        sin_theta = gy / (gradiente + 1e-6)
+        features.append(cos_theta.ravel())
+        features.append(sin_theta.ravel())
+        
+        # Laplaciano do nível atual
         laplaciano = ndimage.laplace(img_filtrada)
         features.append(laplaciano.ravel())
         
@@ -97,7 +105,7 @@ def extrair_caracteristicas_completas(fatia, num_niveis=4, wavelet='haar'):
 
 #-------------------------------------------------------------------------------------------------------------
 
-def extrair_caracteristicas_volume(mri_norm, gt=None, num_niveis=4, wavelet='haar'):
+def extrair_caracteristicas_volume(mri_norm, gt=None, sigma_fixo=1.0, num_niveis=4, wavelet='haar'):
     """
     Percorre todas as fatias 2D do volume 3D, extrai o espaço de características
     completo de cada fatia e empilha tudo numa matriz global X e vetor y.
@@ -111,6 +119,7 @@ def extrair_caracteristicas_volume(mri_norm, gt=None, num_niveis=4, wavelet='haa
         
         X_fatia = extrair_caracteristicas_completas(
             fatia_mri,
+            sigma_fixo=sigma_fixo,
             num_niveis=num_niveis,
             wavelet=wavelet
         )
@@ -201,8 +210,10 @@ def gerar_nomes_caracteristicas(num_niveis, wavelet=None):
     for nivel in range(1, num_niveis + 1):
         nomes.append(f"{idx}. Gaussiana Nível {nivel}")
         nomes.append(f"{idx+1}. Gradiente Nível {nivel}")
-        nomes.append(f"{idx+2}. Laplaciano Nível {nivel}")
-        idx += 3
+        nomes.append(f"{idx+2}. Orientação cos(θ) Nível {nivel}")
+        nomes.append(f"{idx+3}. Orientação sin(θ) Nível {nivel}")
+        nomes.append(f"{idx+4}. Laplaciano Nível {nivel}")
+        idx += 5
         
     if wavelet is not None:
         nomes.extend([
@@ -252,3 +263,85 @@ def visualizar_todas_caracteristicas(X, shape_2d, nomes=None, n_cols=4):
     # hspace dá espaço vertical entre linhas para os títulos não colidirem
     fig.subplots_adjust(top=0.92, bottom=0.03, left=0.04, right=0.96, hspace=0.35, wspace=0.15)
     plt.show()
+
+#---------------------------------------------------------------
+
+def extrair_indices_fronteira(gt_volume):
+    """
+    Percorre o volume Ground Truth fatia a fatia e deteta os píxeis 
+    que estão localizados nas fronteiras entre estruturas usando Morfologia.
+    Devolve um array 1D com os índices desses píxeis no volume aplanado.
+    """
+    num_fatias = gt_volume.shape[2]
+    mascara_fronteiras = np.zeros_like(gt_volume, dtype=bool)
+    
+    estrutura = ndimage.generate_binary_structure(2, 1)
+    
+    for i in range(num_fatias):
+        fatia_gt = gt_volume[:, :, i]
+        
+        dilatada = ndimage.grey_dilation(fatia_gt, footprint=estrutura)
+        erodida  = ndimage.grey_erosion(fatia_gt, footprint=estrutura)
+        
+        fronteira_fatia = (dilatada != erodida) & (dilatada > 0)
+        mascara_fronteiras[:, :, i] = fronteira_fatia
+        
+    indices_fronteira = np.where(mascara_fronteiras.ravel())[0]
+    return indices_fronteira
+
+#---------------------------------------------------------------------
+
+def balancear_com_realimentacao(X_treino, y_treino, rf_inicial, indices_fronteira, proporcao_fundo=2.0, max_fracao_erros=0.4, random_state=42):
+    """
+    Constrói um conjunto de treino reforçado de forma equilibrada:
+    1. Mantém 100% dos píxeis de coração (y > 0)
+    2. Adiciona píxeis de fronteira entre estruturas
+    3. Adiciona uma fração controlada de erros graves (falsos positivos) para não afogar o modelo
+    4. Completa com fundo regular até perfazer a proporção desejada de fundo
+    """
+    np.random.seed(random_state)
+    
+    # 1. Previsões do modelo inicial nos dados de treino
+    y_pred_treino = rf_inicial.predict(X_treino)
+    
+    # 2. Píxeis de coração (classes 1, 2 e 3)
+    idx_coracao = np.where(y_treino > 0)[0]
+    n_coracao = len(idx_coracao)
+    
+    # 3. Falsos positivos (onde era fundo 0 mas o RF previu coração > 0)
+    idx_falsos_positivos = np.where((y_treino == 0) & (y_pred_treino > 0))[0]
+    
+    # Subamostragem inteligente dos erros: limitar a uma percentagem do coração (ex: 40%)
+    n_max_erros = int(n_coracao * max_fracao_erros)
+    if len(idx_falsos_positivos) > n_max_erros:
+        idx_erros_selecionados = np.random.choice(idx_falsos_positivos, size=n_max_erros, replace=False)
+    else:
+        idx_erros_selecionados = idx_falsos_positivos
+        
+    # 4. Amostras de fronteira (também limitadas se forem excessivas)
+    n_max_front = int(n_coracao * 0.4)
+    if len(indices_fronteira) > n_max_front:
+        idx_front_selecionados = np.random.choice(indices_fronteira, size=n_max_front, replace=False)
+    else:
+        idx_front_selecionados = indices_fronteira
+        
+    # Juntar os índices críticos (sem duplicados)
+    idx_criticos = np.unique(np.concatenate([idx_coracao, idx_front_selecionados, idx_erros_selecionados]))
+    
+    # 5. Completar com fundo regular até perfazer a proporção desejada de fundo vs coração
+    idx_fundo_total = np.where(y_treino == 0)[0]
+    idx_fundo_disponivel = np.setdiff1d(idx_fundo_total, idx_criticos)
+    
+    n_fundo_alvo = int(n_coracao * proporcao_fundo)
+    n_fundo_ja_incluido = np.sum(y_treino[idx_criticos] == 0)
+    n_fundo_adicional = max(0, n_fundo_alvo - n_fundo_ja_incluido)
+    
+    if len(idx_fundo_disponivel) > n_fundo_adicional:
+        idx_fundo_extra = np.random.choice(idx_fundo_disponivel, size=n_fundo_adicional, replace=False)
+    else:
+        idx_fundo_extra = idx_fundo_disponivel
+        
+    idx_finais = np.unique(np.concatenate([idx_criticos, idx_fundo_extra]))
+    np.random.shuffle(idx_finais)
+    
+    return X_treino[idx_finais], y_treino[idx_finais], len(idx_erros_selecionados), len(idx_front_selecionados)

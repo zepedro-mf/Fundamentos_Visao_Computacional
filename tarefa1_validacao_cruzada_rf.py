@@ -11,6 +11,14 @@ from funcoes import (
     calcular_dice_score
 )
 
+# ==========================================
+# 0. CONFIGURAÇÃO DOS HIPERPARÂMETROS
+# (Pode alterar aqui sem ter de mexer nas funções!)
+# ==========================================
+SIGMA_FIXO = 2.0   # Desvio padrão do filtro Gaussiano base
+NUM_NIVEIS = 5     # Número de níveis da pirâmide em cascata
+WAVELET    = None  # None para 10-16 features puras de FVC, ou 'haar'/'db4'
+
 # 1. Configuração dos Pacientes
 pacientes_info = [
     {
@@ -42,8 +50,14 @@ for p in pacientes_info:
     mri_norm = normalizar_volume(load(p["mri"]))
     gt = load(p["gt"])
     
-    # Extrair as 10 características de FVC (sem wavelets por agora)
-    X, y = extrair_caracteristicas_volume(mri_norm, gt, wavelet=None)
+    # Extrair as características com os hiperparâmetros configurados
+    X, y = extrair_caracteristicas_volume(
+        mri_norm, 
+        gt, 
+        sigma_fixo=SIGMA_FIXO, 
+        num_niveis=NUM_NIVEIS, 
+        wavelet=WAVELET
+    )
     
     dados_pacientes.append({
         "id": p["id"],
