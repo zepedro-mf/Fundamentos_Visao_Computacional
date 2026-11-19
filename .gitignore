@@ -1,0 +1,19 @@
+# Ficheiros compilados de Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Ambientes virtuais
+.venv/
+venv/
+ENV/
+
+# Definições do editor e sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Imagens ou gráficos guardados localmente
+*.png
+*.jpg
