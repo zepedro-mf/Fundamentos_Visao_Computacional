@@ -3,6 +3,8 @@ import numpy as np
 from scipy import ndimage
 import matplotlib.pyplot as plt
 import pywt
+import cv2
+from skimage.transform import hough_circle, hough_circle_peaks
 
 def extrair_slices(caminho):
     mri_volume = load(caminho)
@@ -48,19 +50,18 @@ def extrair_intensidades_por_regiao(mri_norm, gt):
 
 # ------------------------------------------------------------------------------------------------------------
 
-def extrair_caracteristicas_completas(fatia, sigma_fixo=1.0, num_niveis=4, wavelet='haar'):
+def extrair_caracteristicas_completas(fatia, sigma_fixo=1.0, num_niveis=3, wavelet='haar', prior_hough=None):
     """
     Extrai o espaço de características multiescala pixel a pixel sem decimação:
     1. Intensidade original (1 feature)
     2. Pirâmide Gaussiana iterativa: aplica repetidamente o mesmo sigma_fixo sobre 
        a imagem já filtrada (convolução em cascata). Em cada nível extrai:
        - Imagem suavizada acumulada
-       - Gradiente de Sobel
+       - Gradiente de Sobel (magnitude + cos(θ) e sin(θ))
        - Laplaciano
-       (num_niveis x 3 features)
+       (num_niveis x 5 features)
     3. Coeficientes da Wavelet Estacionária (SWT): cA, cH, cV, cD (4 features se wavelet != None)
-    
-    Total com N níveis: 1 + (N x 3) [+ 4 se wavelet ativa] características por pixel.
+    4. Prior geométrico Canny + Hough Circular (1 feature se prior_hough != None)
     """
     features = []
     
@@ -99,18 +100,28 @@ def extrair_caracteristicas_completas(fatia, sigma_fixo=1.0, num_niveis=4, wavel
         features.append(cH.ravel())
         features.append(cV.ravel())
         features.append(cD.ravel())
+
+    # Prior geométrico Canny + Hough Circular (se fornecido)
+    if prior_hough is not None:
+        features.append(prior_hough.ravel())
         
     X = np.column_stack(features)
     return X
 
 #-------------------------------------------------------------------------------------------------------------
 
-def extrair_caracteristicas_volume(mri_norm, gt=None, sigma_fixo=1.0, num_niveis=4, wavelet='haar'):
+def extrair_caracteristicas_volume(mri_norm, gt=None, sigma_fixo=1.0, num_niveis=3,
+                                   wavelet='haar', usar_canny_hough=False, fator_largura_hough=2.0):
     """
     Percorre todas as fatias 2D do volume 3D, extrai o espaço de características
     completo de cada fatia e empilha tudo numa matriz global X e vetor y.
     """
-    num_fatias = mri_norm.shape[2]
+    H, W, num_fatias = mri_norm.shape
+    prior_hough = None
+    if usar_canny_hough:
+        cx, cy, raio = detetar_circulo_hough_volume(mri_norm)
+        prior_hough = gerar_mapa_prior_hough((H, W), cx, cy, raio, fator_largura=fator_largura_hough)
+
     lista_X = []
     lista_y = []
     
@@ -121,7 +132,8 @@ def extrair_caracteristicas_volume(mri_norm, gt=None, sigma_fixo=1.0, num_niveis
             fatia_mri,
             sigma_fixo=sigma_fixo,
             num_niveis=num_niveis,
-            wavelet=wavelet
+            wavelet=wavelet,
+            prior_hough=prior_hough
         )
         lista_X.append(X_fatia)
         
@@ -202,8 +214,8 @@ def calcular_dice_score(y_true, y_pred):
 
 #------------------------------------------------------------
 
-def gerar_nomes_caracteristicas(num_niveis, wavelet=None):
-    """Gera automaticamente a lista de legendas consoante os níveis e wavelet."""
+def gerar_nomes_caracteristicas(num_niveis, wavelet=None, usar_canny_hough=False):
+    """Gera automaticamente a lista de legendas consoante os níveis, wavelet e prior Hough."""
     nomes = ["1. Intensidade Original"]
     idx = 2
     
@@ -222,6 +234,10 @@ def gerar_nomes_caracteristicas(num_niveis, wavelet=None):
             f"{idx+2}. SWT cV (Vert)",
             f"{idx+3}. SWT cD (Diag)"
         ])
+        idx += 4
+
+    if usar_canny_hough:
+        nomes.append(f"{idx}. Prior Canny+Hough")
         
     return nomes
 
@@ -345,3 +361,55 @@ def balancear_com_realimentacao(X_treino, y_treino, rf_inicial, indices_fronteir
     np.random.shuffle(idx_finais)
     
     return X_treino[idx_finais], y_treino[idx_finais], len(idx_erros_selecionados), len(idx_front_selecionados)
+
+#---------------------------------------------------------------------
+
+def detetar_bordas_canny(fatia, sigma_blur=1.5, canny_low=30, canny_high=90):
+    """
+    Suaviza uma fatia 2D [0, 255] com filtro Gaussiano e aplica o detetor de Canny.
+    Devolve o mapa binário de bordas (0 ou 255, uint8).
+    """
+    img_suave = cv2.GaussianBlur(fatia.astype(np.float32), (7, 7), sigma_blur)
+    img_u8 = np.clip(img_suave, 0, 255).astype(np.uint8)
+    bordas = cv2.Canny(img_u8, canny_low, canny_high)
+    return bordas
+
+#---------------------------------------------------------------------
+
+def detetar_circulo_hough_volume(mri_norm, raio_min=20, raio_max=46, passo_raio=2,
+                                 sigma_blur=1.5, canny_low=30, canny_high=90):
+    """
+    Aplica Canny + Transformada de Hough Circular em todas as fatias do volume e
+    acumula os votos no espaço de parâmetros para localizar de forma robusta
+    o centro (cx, cy) e o raio dominante do Ventrículo Esquerdo.
+    """
+    radii = np.arange(raio_min, raio_max, passo_raio)
+    H, W, num_fatias = mri_norm.shape
+    acumulador_volume = np.zeros((len(radii), H, W), dtype=np.float64)
+
+    for i in range(num_fatias):
+        bordas = detetar_bordas_canny(
+            mri_norm[:, :, i],
+            sigma_blur=sigma_blur,
+            canny_low=canny_low,
+            canny_high=canny_high
+        )
+        acumulador_volume += hough_circle(bordas, radii)
+
+    _, cx, cy, rad = hough_circle_peaks(acumulador_volume, radii, total_num_peaks=1)
+    return int(cx[0]), int(cy[0]), int(rad[0])
+
+#---------------------------------------------------------------------
+
+def gerar_mapa_prior_hough(shape_2d, cx, cy, raio, fator_largura=2.0):
+    """
+    Constrói uma característica espacial suave (Gaussian Prior) centrada no círculo
+    detetado por Canny + Hough, em [0, 255].
+    Preserva o coração (LV, MYO e RV adjacente) e atenua progressivamente órgãos distantes.
+    """
+    H, W = shape_2d
+    yy, xx = np.ogrid[:H, :W]
+    dist_sq = (xx - cx) ** 2 + (yy - cy) ** 2
+    sigma_prior = max(raio * fator_largura, 1.0)
+    prior = np.exp(-dist_sq / (2.0 * (sigma_prior ** 2))) * 255.0
+    return prior.astype(np.float32)

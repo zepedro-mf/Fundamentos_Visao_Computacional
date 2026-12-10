@@ -15,9 +15,10 @@ from funcoes import (
 # 0. CONFIGURAÇÃO DOS HIPERPARÂMETROS
 # (Pode alterar aqui diretamente sem mexer nas funções!)
 # ==========================================
-SIGMA_FIXO = 2.0   # Desvio padrão do filtro Gaussiano base
-NUM_NIVEIS = 5     # Número de níveis da pirâmide em cascata
-WAVELET    = None  # None para FVC, ou 'haar'/'db4'
+SIGMA_FIXO       = 2.0   # Desvio padrão do filtro Gaussiano base
+NUM_NIVEIS       = 3     # Número de níveis da pirâmide em cascata
+WAVELET          = None  # None para FVC, ou 'haar'/'db4'
+USAR_CANNY_HOUGH = True  # Adiciona o prior geométrico Canny + Hough Circular
 
 cmap_coracao = ListedColormap(["blue", "green", "red"])
 
@@ -33,10 +34,10 @@ gt_p4  = load("mini_ACDC/patient004/patient004_frame01_gt.nii.gz")
 mri_p5 = normalizar_volume(load("mini_ACDC/patient005/patient005_frame01.nii.gz"))
 gt_p5  = load("mini_ACDC/patient005/patient005_frame01_gt.nii.gz")
 
-print(f"--- 2. Extrair Características dos Volumes (sigma={SIGMA_FIXO}, niveis={NUM_NIVEIS}) ---")
-X_p1, y_p1 = extrair_caracteristicas_volume(mri_p1, gt_p1, sigma_fixo=SIGMA_FIXO, num_niveis=NUM_NIVEIS, wavelet=WAVELET)
-X_p4, y_p4 = extrair_caracteristicas_volume(mri_p4, gt_p4, sigma_fixo=SIGMA_FIXO, num_niveis=NUM_NIVEIS, wavelet=WAVELET)
-X_test, y_test = extrair_caracteristicas_volume(mri_p5, gt_p5, sigma_fixo=SIGMA_FIXO, num_niveis=NUM_NIVEIS, wavelet=WAVELET)
+print(f"--- 2. Extrair Características dos Volumes (sigma={SIGMA_FIXO}, niveis={NUM_NIVEIS}, hough={USAR_CANNY_HOUGH}) ---")
+X_p1, y_p1 = extrair_caracteristicas_volume(mri_p1, gt_p1, sigma_fixo=SIGMA_FIXO, num_niveis=NUM_NIVEIS, wavelet=WAVELET, usar_canny_hough=USAR_CANNY_HOUGH)
+X_p4, y_p4 = extrair_caracteristicas_volume(mri_p4, gt_p4, sigma_fixo=SIGMA_FIXO, num_niveis=NUM_NIVEIS, wavelet=WAVELET, usar_canny_hough=USAR_CANNY_HOUGH)
+X_test, y_test = extrair_caracteristicas_volume(mri_p5, gt_p5, sigma_fixo=SIGMA_FIXO, num_niveis=NUM_NIVEIS, wavelet=WAVELET, usar_canny_hough=USAR_CANNY_HOUGH)
 
 # Juntar os volumes de treino
 X_train = np.vstack([X_p1, X_p4])

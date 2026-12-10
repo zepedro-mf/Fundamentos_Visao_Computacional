@@ -15,9 +15,10 @@ from funcoes import (
 # 0. CONFIGURAÇÃO DOS HIPERPARÂMETROS
 # (Pode alterar aqui sem ter de mexer nas funções!)
 # ==========================================
-SIGMA_FIXO = 2.0   # Desvio padrão do filtro Gaussiano base
-NUM_NIVEIS = 5     # Número de níveis da pirâmide em cascata
-WAVELET    = None  # None para 10-16 features puras de FVC, ou 'haar'/'db4'
+SIGMA_FIXO       = 2.0   # Desvio padrão do filtro Gaussiano base
+NUM_NIVEIS       = 3     # Número de níveis da pirâmide em cascata
+WAVELET          = None  # None para features puras de FVC, ou 'haar'/'db4'
+USAR_CANNY_HOUGH = True  # Adiciona o prior geométrico Canny + Hough Circular
 
 # 1. Configuração dos Pacientes
 pacientes_info = [
@@ -56,7 +57,8 @@ for p in pacientes_info:
         gt, 
         sigma_fixo=SIGMA_FIXO, 
         num_niveis=NUM_NIVEIS, 
-        wavelet=WAVELET
+        wavelet=WAVELET,
+        usar_canny_hough=USAR_CANNY_HOUGH
     )
     
     dados_pacientes.append({
@@ -69,6 +71,7 @@ for p in pacientes_info:
     })
 
 print("\n=== ETAPA 2: Validação Cruzada com Visualização de Sobreposição ===")
+resultados_folds = []
 
 for fold_idx in range(len(dados_pacientes)):
     teste = dados_pacientes[fold_idx]
@@ -91,6 +94,7 @@ for fold_idx in range(len(dados_pacientes)):
     
     # 4. Avaliar com Dice
     dices = calcular_dice_score(teste["y"], y_pred)
+    resultados_folds.append(dices)
     print(f"Dice {teste['id']}: RV={dices['RV']*100:.1f}%, MYO={dices['MYO']*100:.1f}%, LV={dices['LV']*100:.1f}% | Média={dices['Media']*100:.1f}%")
     
     # 5. Reconstruir o volume 3D previsto
@@ -131,3 +135,10 @@ for fold_idx in range(len(dados_pacientes)):
     plt.suptitle(f"Fold {fold_idx + 1} - Avaliação em {teste['id']} (Azul: RV | Verde: MYO | Vermelho: LV)", fontsize=13)
     plt.tight_layout()
     plt.show()
+
+print("\n" + "=" * 55)
+print(f"=== RESUMO VALIDAÇÃO CRUZADA (niveis={NUM_NIVEIS}, hough={USAR_CANNY_HOUGH}) ===")
+print("=" * 55)
+for regiao in ["RV", "MYO", "LV", "Media"]:
+    scores = [res[regiao] * 100 for res in resultados_folds]
+    print(f"Dice {regiao:6s}: {np.mean(scores):.2f}% ± {np.std(scores):.2f}%")
