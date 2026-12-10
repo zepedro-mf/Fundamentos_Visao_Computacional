@@ -15,7 +15,6 @@ import warnings
 import numpy as np
 import nibabel as nib
 
-# Módulos opcionais (importados defensivamente para não bloquear ficheiros .nii/.nii.gz)
 try:
     import joblib
 except ImportError:
