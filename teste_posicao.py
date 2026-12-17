@@ -12,7 +12,6 @@ from funcoes_liem import calcular_metricas_completas
 SEMENTES = [0, 1, 2]
 WAVELETS = [None, "sym4"]
 
-
 def posicao_dos_pixeis(forma):
     """
     Posição de cada píxel em relação ao centro da imagem (vertical, horizontal),
