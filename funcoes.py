@@ -54,48 +54,41 @@ def extrair_caracteristicas_completas(fatia, sigma_fixo=1.0, num_niveis=3, wavel
     """
     Extrai o espaço de características multiescala pixel a pixel sem decimação:
     1. Intensidade original (1 feature)
-    2. Pirâmide Gaussiana iterativa: aplica repetidamente o mesmo sigma_fixo sobre 
+    2. Pirâmide Gaussiana iterativa: aplica repetidamente o mesmo sigma_fixo sobre
        a imagem já filtrada (convolução em cascata). Em cada nível extrai:
        - Imagem suavizada acumulada
-       - Gradiente de Sobel (magnitude + cos(θ) e sin(θ))
+       - Gradiente de Sobel (magnitude)
        - Laplaciano
-       (num_niveis x 5 features)
+       (num_niveis x 3 features)
     3. Coeficientes da Wavelet Estacionária (SWT): cA, cH, cV, cD (4 features se wavelet != None)
     4. Prior geométrico Canny + Hough Circular (1 feature se prior_hough != None)
     """
     features = []
-    
+
     features.append(fatia.ravel())
-    
+
     # Cada iteração reutiliza o resultado anterior: I_k = I_{k-1} * G(sigma_fixo)
     img_filtrada = fatia.copy()
-    
+
     for nivel in range(num_niveis):
         img_filtrada = ndimage.gaussian_filter(img_filtrada, sigma=sigma_fixo)
         features.append(img_filtrada.ravel())
-        
-        # Gradiente de Sobel: Magnitude e Orientação Direcional contínua (cos e sin)
+
+        # Gradiente de Sobel: Magnitude (sem orientação cos/sin)
         gx = ndimage.sobel(img_filtrada, axis=0)
         gy = ndimage.sobel(img_filtrada, axis=1)
         gradiente = np.hypot(gx, gy)
         features.append(gradiente.ravel())
-        
-        # Componentes trigonométricas contínuas da orientação angular
-        # epsilon=1e-6 previne divisão por zero em zonas planas
-        cos_theta = gx / (gradiente + 1e-6)
-        sin_theta = gy / (gradiente + 1e-6)
-        features.append(cos_theta.ravel())
-        features.append(sin_theta.ravel())
-        
+
         # Laplaciano do nível atual
         laplaciano = ndimage.laplace(img_filtrada)
         features.append(laplaciano.ravel())
-        
+
     # Wavelet Estacionária (SWT) - Nível 1 sem decimação
     if wavelet is not None:
         coefs = pywt.swt2(fatia, wavelet, level=1)
         cA, (cH, cV, cD) = coefs[0]
-        
+
         features.append(cA.ravel())
         features.append(cH.ravel())
         features.append(cV.ravel())
@@ -104,9 +97,52 @@ def extrair_caracteristicas_completas(fatia, sigma_fixo=1.0, num_niveis=3, wavel
     # Prior geométrico Canny + Hough Circular (se fornecido)
     if prior_hough is not None:
         features.append(prior_hough.ravel())
-        
+
     X = np.column_stack(features)
     return X
+
+
+def gerar_nomes_caracteristicas(num_niveis, wavelet=None, usar_canny_hough=False):
+    """Gera automaticamente a lista de legendas consoante os níveis, wavelet e prior Hough."""
+    nomes = ["1. Intensidade Original"]
+    idx = 2
+
+    for nivel in range(1, num_niveis + 1):
+        nomes.append(f"{idx}. Gaussiana Nível {nivel}")
+        nomes.append(f"{idx+1}. Gradiente Nível {nivel}")
+        nomes.append(f"{idx+2}. Laplaciano Nível {nivel}")
+        idx += 3
+
+    if wavelet is not None:
+        nomes.extend([
+            f"{idx}. SWT cA (Aprox)",
+            f"{idx+1}. SWT cH (Horiz)",
+            f"{idx+2}. SWT cV (Vert)",
+            f"{idx+3}. SWT cD (Diag)"
+        ])
+        idx += 4
+
+    if usar_canny_hough:
+        nomes.append(f"{idx}. Prior Canny+Hough")
+
+    return nomes
+
+
+def mascara_bounding_box_2d(shape_2d, cx, cy, raio, fator_largura=2.5, fator_altura=2.5):
+    """
+    Devolve uma máscara booleana 2D (H, W) True dentro de uma bounding box centrada
+    em (cx, cy) e dimensionada pelo raio do Hough.
+    """
+    H, W = shape_2d
+    yy, xx = np.ogrid[:H, :W]
+
+    meia_largura = max(raio * fator_largura, 1.0)
+    meia_altura  = max(raio * fator_altura, 1.0)
+
+    dentro_x = np.abs(xx - cx) <= meia_largura
+    dentro_y = np.abs(yy - cy) <= meia_altura
+    return dentro_x & dentro_y
+
 
 #-------------------------------------------------------------------------------------------------------------
 
@@ -218,15 +254,13 @@ def gerar_nomes_caracteristicas(num_niveis, wavelet=None, usar_canny_hough=False
     """Gera automaticamente a lista de legendas consoante os níveis, wavelet e prior Hough."""
     nomes = ["1. Intensidade Original"]
     idx = 2
-    
+
     for nivel in range(1, num_niveis + 1):
         nomes.append(f"{idx}. Gaussiana Nível {nivel}")
         nomes.append(f"{idx+1}. Gradiente Nível {nivel}")
-        nomes.append(f"{idx+2}. Orientação cos(θ) Nível {nivel}")
-        nomes.append(f"{idx+3}. Orientação sin(θ) Nível {nivel}")
-        nomes.append(f"{idx+4}. Laplaciano Nível {nivel}")
-        idx += 5
-        
+        nomes.append(f"{idx+2}. Laplaciano Nível {nivel}")
+        idx += 3
+
     if wavelet is not None:
         nomes.extend([
             f"{idx}. SWT cA (Aprox)",
@@ -238,7 +272,7 @@ def gerar_nomes_caracteristicas(num_niveis, wavelet=None, usar_canny_hough=False
 
     if usar_canny_hough:
         nomes.append(f"{idx}. Prior Canny+Hough")
-        
+
     return nomes
 
 #------------------------------------------------------------
@@ -285,7 +319,8 @@ def visualizar_todas_caracteristicas(X, shape_2d, nomes=None, n_cols=4):
 def extrair_indices_fronteira(gt_volume):
     """
     Percorre o volume Ground Truth fatia a fatia e deteta os píxeis 
-    que estão localizados nas fronteiras entre estruturas usando Morfologia.
+    que estão localizados nas fronteiras das estruturas cardíacas (gt > 0)
+    usando Morfologia, sem incluir píxeis de fundo (gt == 0).
     Devolve um array 1D com os índices desses píxeis no volume aplanado.
     """
     num_fatias = gt_volume.shape[2]
@@ -299,7 +334,7 @@ def extrair_indices_fronteira(gt_volume):
         dilatada = ndimage.grey_dilation(fatia_gt, footprint=estrutura)
         erodida  = ndimage.grey_erosion(fatia_gt, footprint=estrutura)
         
-        fronteira_fatia = (dilatada != erodida) & (dilatada > 0)
+        fronteira_fatia = (dilatada != erodida) & (fatia_gt > 0)
         mascara_fronteiras[:, :, i] = fronteira_fatia
         
     indices_fronteira = np.where(mascara_fronteiras.ravel())[0]
@@ -413,3 +448,103 @@ def gerar_mapa_prior_hough(shape_2d, cx, cy, raio, fator_largura=2.0):
     sigma_prior = max(raio * fator_largura, 1.0)
     prior = np.exp(-dist_sq / (2.0 * (sigma_prior ** 2))) * 255.0
     return prior.astype(np.float32)
+
+#-----------------------------------------------------------------------------------
+def aplicar_bounding_box_hough(vol_pred, cx, cy, raio, fator_largura=2.5, fator_altura=2.5):
+    """
+    Aplica uma bounding box retangular centrada em (cx, cy) no pós-processamento.
+    Píxeis fora da caixa passam a 0 (fundo).
+    """
+    H, W, _ = vol_pred.shape
+    mascara_2d = mascara_bounding_box_2d((H, W), cx, cy, raio, fator_largura, fator_altura)
+    vol_filtrado = vol_pred.copy()
+    vol_filtrado[~mascara_2d, :] = 0
+    return vol_filtrado
+
+#-----------------------------------------------------------------------------------
+def calcular_precision_recall(y_true, y_pred):
+    """
+    Calcula Precision e Recall para RV (1), MYO (2) e LV (3),
+    bem como a média das três estruturas cardíacas.
+    """
+    labels = {"RV": 1, "MYO": 2, "LV": 3}
+    metricas = {}
+
+    for nome, label in labels.items():
+        tp = np.logical_and(y_true == label, y_pred == label).sum()
+        fp = np.logical_and(y_true != label, y_pred == label).sum()
+        fn = np.logical_and(y_true == label, y_pred != label).sum()
+
+        precision = tp / (tp + fp) if (tp + fp) > 0 else (1.0 if tp == 0 else 0.0)
+        recall    = tp / (tp + fn) if (tp + fn) > 0 else (1.0 if tp == 0 else 0.0)
+
+        metricas[nome] = {"Precision": precision, "Recall": recall}
+
+    metricas["Media"] = {
+        "Precision": np.mean([metricas[k]["Precision"] for k in ["RV", "MYO", "LV"]]),
+        "Recall":    np.mean([metricas[k]["Recall"] for k in ["RV", "MYO", "LV"]]),
+    }
+    return metricas
+
+#--------------------------------------------------------------------------
+def mascara_bounding_box_2d(shape_2d, cx, cy, raio, fator_largura=2.5, fator_altura=2.5):
+    """
+    Devolve uma máscara booleana 2D (H, W) True dentro de uma bounding box centrada
+    em (cx, cy) e dimensionada pelo raio do Hough.
+    """
+    H, W = shape_2d
+    yy, xx = np.ogrid[:H, :W]
+
+    meia_largura = max(raio * fator_largura, 1.0)
+    meia_altura  = max(raio * fator_altura, 1.0)
+
+    dentro_x = np.abs(xx - cx) <= meia_largura
+    dentro_y = np.abs(yy - cy) <= meia_altura
+    return dentro_x & dentro_y
+
+#------------------------------------------------------------------------------------
+
+def pos_processar_morfologia(vol_pred, min_pixeis=20, usar_abertura=False, raio_abertura=1):
+    """
+    Limpa ruído isolado e pequenas regiões espúrias num volume 3D de rótulos
+    (0 = fundo, 1 = RV, 2 = MYO, 3 = LV), processando fatia a fatia e por classe.
+    """
+    H, W, num_fatias = vol_pred.shape
+    vol_limpo = np.zeros_like(vol_pred)
+
+    estrutura_conexo = ndimage.generate_binary_structure(2, 2)  # conectividade 8
+    if raio_abertura <= 1:
+        estrutura_abertura = ndimage.generate_binary_structure(2, 1)  # cruz suave 3x3
+    else:
+        yy, xx = np.ogrid[-raio_abertura:raio_abertura + 1, -raio_abertura:raio_abertura + 1]
+        estrutura_abertura = (xx ** 2 + yy ** 2) <= (raio_abertura ** 2)
+
+    for z in range(num_fatias):
+        fatia = vol_pred[:, :, z]
+        fatia_out = np.zeros_like(fatia)
+
+        # Processa do rótulo mais específico/prioritário ou em ordem fixa (1, 2, 3)
+        for rotulo in [1, 2, 3]:
+            mascara = (fatia == rotulo)
+            if not np.any(mascara):
+                continue
+
+            if usar_abertura:
+                mascara = ndimage.binary_opening(mascara, structure=estrutura_abertura)
+
+            # Remove componentes conexas pequenas (ruído fora/dentro)
+            rotuladas, n_comp = ndimage.label(mascara, structure=estrutura_conexo)
+            if n_comp > 0:
+                contagens = np.bincount(rotuladas.ravel())
+                mascara_filtrada = np.zeros_like(mascara, dtype=bool)
+                for comp_id in range(1, n_comp + 1):
+                    if contagens[comp_id] >= min_pixeis:
+                        mascara_filtrada |= (rotuladas == comp_id)
+                mascara = mascara_filtrada
+
+            # Evita sobreposição entre classes numa mesma fatia
+            fatia_out[mascara & (fatia_out == 0)] = rotulo
+
+        vol_limpo[:, :, z] = fatia_out
+
+    return vol_limpo
