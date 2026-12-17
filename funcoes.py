@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 import pywt
 import cv2
 from skimage.transform import hough_circle, hough_circle_peaks
+from skimage.feature import hessian_matrix, hessian_matrix_eigvals
 
 def extrair_slices(caminho):
     mri_volume = load(caminho)
@@ -50,18 +51,17 @@ def extrair_intensidades_por_regiao(mri_norm, gt):
 
 # ------------------------------------------------------------------------------------------------------------
 
-def extrair_caracteristicas_completas(fatia, sigma_fixo=1.0, num_niveis=3, wavelet='haar', prior_hough=None):
+def extrair_caracteristicas_completas(fatia, sigma_fixo=1.0, num_niveis=3, wavelet='haar',
+                                      prior_hough=None, dist_radial_hough=None,
+                                      usar_local_std=False, usar_dog=False, usar_hessiana=False):
     """
     Extrai o espaço de características multiescala pixel a pixel sem decimação:
     1. Intensidade original (1 feature)
-    2. Pirâmide Gaussiana iterativa: aplica repetidamente o mesmo sigma_fixo sobre
-       a imagem já filtrada (convolução em cascata). Em cada nível extrai:
-       - Imagem suavizada acumulada
-       - Gradiente de Sobel (magnitude)
-       - Laplaciano
-       (num_niveis x 3 features)
-    3. Coeficientes da Wavelet Estacionária (SWT): cA, cH, cV, cD (4 features se wavelet != None)
-    4. Prior geométrico Canny + Hough Circular (1 feature se prior_hough != None)
+    2. Pirâmide Gaussiana iterativa (Gaussian, Gradiente, Laplaciano [+ DoG se ativo])
+    3. Desvio Padrão Local 5x5 (se usar_local_std=True)
+    4. Autovalores da Matriz Hessiana (se usar_hessiana=True)
+    5. Wavelet Estacionária SWT (se wavelet != None)
+    6. Prior geométrico Canny + Hough e/ou Distância Radial d/R (se fornecidos)
     """
     features = []
 
@@ -71,6 +71,7 @@ def extrair_caracteristicas_completas(fatia, sigma_fixo=1.0, num_niveis=3, wavel
     img_filtrada = fatia.copy()
 
     for nivel in range(num_niveis):
+        img_anterior = img_filtrada
         img_filtrada = ndimage.gaussian_filter(img_filtrada, sigma=sigma_fixo)
         features.append(img_filtrada.ravel())
 
@@ -83,6 +84,26 @@ def extrair_caracteristicas_completas(fatia, sigma_fixo=1.0, num_niveis=3, wavel
         # Laplaciano do nível atual
         laplaciano = ndimage.laplace(img_filtrada)
         features.append(laplaciano.ravel())
+
+        # Diferença de Gaussianas (DoG) entre escalas consecutivas
+        if usar_dog:
+            dog = img_anterior - img_filtrada
+            features.append(dog.ravel())
+
+    # Desvio Padrão Local (janela 5x5)
+    if usar_local_std:
+        f_float = fatia.astype(np.float32)
+        media_local = ndimage.uniform_filter(f_float, size=5)
+        media_quad = ndimage.uniform_filter(f_float ** 2, size=5)
+        local_std = np.sqrt(np.maximum(0.0, media_quad - media_local ** 2))
+        features.append(local_std.ravel())
+
+    # Autovalores da Matriz Hessiana (distingue cavidades/blobs de paredes/ridges)
+    if usar_hessiana:
+        H_elems = hessian_matrix(fatia.astype(np.float32), sigma=sigma_fixo, order='rc', use_gaussian_derivatives=False)
+        lambda1, lambda2 = hessian_matrix_eigvals(H_elems)
+        features.append(lambda1.ravel())
+        features.append(lambda2.ravel())
 
     # Wavelet Estacionária (SWT) - Nível 1 sem decimação
     if wavelet is not None:
@@ -98,12 +119,18 @@ def extrair_caracteristicas_completas(fatia, sigma_fixo=1.0, num_niveis=3, wavel
     if prior_hough is not None:
         features.append(prior_hough.ravel())
 
+    # Distância radial normalizada ao centro de Hough: d / R (se fornecida)
+    if dist_radial_hough is not None:
+        features.append(dist_radial_hough.ravel())
+
     X = np.column_stack(features)
     return X
 
 
-def gerar_nomes_caracteristicas(num_niveis, wavelet=None, usar_canny_hough=False):
-    """Gera automaticamente a lista de legendas consoante os níveis, wavelet e prior Hough."""
+def gerar_nomes_caracteristicas(num_niveis, wavelet=None, usar_canny_hough=False,
+                                usar_dist_radial=False, usar_local_std=False,
+                                usar_dog=False, usar_hessiana=False):
+    """Gera automaticamente a lista de legendas consoante as features ativas."""
     nomes = ["1. Intensidade Original"]
     idx = 2
 
@@ -112,6 +139,18 @@ def gerar_nomes_caracteristicas(num_niveis, wavelet=None, usar_canny_hough=False
         nomes.append(f"{idx+1}. Gradiente Nível {nivel}")
         nomes.append(f"{idx+2}. Laplaciano Nível {nivel}")
         idx += 3
+        if usar_dog:
+            nomes.append(f"{idx}. DoG Nível {nivel}")
+            idx += 1
+
+    if usar_local_std:
+        nomes.append(f"{idx}. Desvio Padrão Local (5x5)")
+        idx += 1
+
+    if usar_hessiana:
+        nomes.append(f"{idx}. Hessiana λ1")
+        nomes.append(f"{idx+1}. Hessiana λ2")
+        idx += 2
 
     if wavelet is not None:
         nomes.extend([
@@ -124,6 +163,10 @@ def gerar_nomes_caracteristicas(num_niveis, wavelet=None, usar_canny_hough=False
 
     if usar_canny_hough:
         nomes.append(f"{idx}. Prior Canny+Hough")
+        idx += 1
+
+    if usar_dist_radial:
+        nomes.append(f"{idx}. Distância Radial d/R (Hough)")
 
     return nomes
 
@@ -147,16 +190,22 @@ def mascara_bounding_box_2d(shape_2d, cx, cy, raio, fator_largura=2.5, fator_alt
 #-------------------------------------------------------------------------------------------------------------
 
 def extrair_caracteristicas_volume(mri_norm, gt=None, sigma_fixo=1.0, num_niveis=3,
-                                   wavelet='haar', usar_canny_hough=False, fator_largura_hough=2.0):
+                                   wavelet='haar', usar_canny_hough=False, fator_largura_hough=2.0,
+                                   usar_dist_radial=False, usar_local_std=False,
+                                   usar_dog=False, usar_hessiana=False):
     """
     Percorre todas as fatias 2D do volume 3D, extrai o espaço de características
     completo de cada fatia e empilha tudo numa matriz global X e vetor y.
     """
     H, W, num_fatias = mri_norm.shape
     prior_hough = None
-    if usar_canny_hough:
+    dist_radial_hough = None
+    if usar_canny_hough or usar_dist_radial:
         cx, cy, raio = detetar_circulo_hough_volume(mri_norm)
-        prior_hough = gerar_mapa_prior_hough((H, W), cx, cy, raio, fator_largura=fator_largura_hough)
+        if usar_canny_hough:
+            prior_hough = gerar_mapa_prior_hough((H, W), cx, cy, raio, fator_largura=fator_largura_hough)
+        if usar_dist_radial:
+            dist_radial_hough = gerar_mapa_distancia_radial_hough((H, W), cx, cy, raio)
 
     lista_X = []
     lista_y = []
@@ -169,7 +218,11 @@ def extrair_caracteristicas_volume(mri_norm, gt=None, sigma_fixo=1.0, num_niveis
             sigma_fixo=sigma_fixo,
             num_niveis=num_niveis,
             wavelet=wavelet,
-            prior_hough=prior_hough
+            prior_hough=prior_hough,
+            dist_radial_hough=dist_radial_hough,
+            usar_local_std=usar_local_std,
+            usar_dog=usar_dog,
+            usar_hessiana=usar_hessiana,
         )
         lista_X.append(X_fatia)
         
@@ -448,6 +501,18 @@ def gerar_mapa_prior_hough(shape_2d, cx, cy, raio, fator_largura=2.0):
     sigma_prior = max(raio * fator_largura, 1.0)
     prior = np.exp(-dist_sq / (2.0 * (sigma_prior ** 2))) * 255.0
     return prior.astype(np.float32)
+
+#-----------------------------------------------------------------------------------
+
+def gerar_mapa_distancia_radial_hough(shape_2d, cx, cy, raio):
+    """
+    Calcula a distância radial normalizada (d / R) em relação ao centro (cx, cy)
+    do círculo de Hough. Invariante à translação e à escala do coração.
+    """
+    H, W = shape_2d
+    yy, xx = np.ogrid[:H, :W]
+    dist = np.hypot(xx - cx, yy - cy)
+    return (dist / max(raio, 1.0)).astype(np.float32)
 
 #-----------------------------------------------------------------------------------
 def aplicar_bounding_box_hough(vol_pred, cx, cy, raio, fator_largura=2.5, fator_altura=2.5):

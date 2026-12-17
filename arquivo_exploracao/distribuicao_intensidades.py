@@ -1,3 +1,5 @@
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import matplotlib.pyplot as plt
 from file_io import load
 from funcoes import normalizar_volume, extrair_intensidades_por_regiao
