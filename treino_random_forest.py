@@ -12,6 +12,7 @@ from funcoes import (
 )
 
 cmap_coracao = ListedColormap(["blue", "green", "red"])
+WAVELET = "sym4"
 
 print("--- 1. Carregar Dados dos Pacientes ---")
 # Treino: Patient 001 e Patient 004
@@ -25,10 +26,11 @@ gt_p4  = load("mini_ACDC/patient004/patient004_frame01_gt.nii.gz")
 mri_p5 = normalizar_volume(load("mini_ACDC/patient005/patient005_frame01.nii.gz"))
 gt_p5  = load("mini_ACDC/patient005/patient005_frame01_gt.nii.gz")
 
-print("--- 2. Extrair Características dos Volumes (10 Features de FVC) ---")
-X_p1, y_p1 = extrair_caracteristicas_volume(mri_p1, gt_p1, wavelet=None)
-X_p4, y_p4 = extrair_caracteristicas_volume(mri_p4, gt_p4, wavelet=None)
-X_test, y_test = extrair_caracteristicas_volume(mri_p5, gt_p5, wavelet=None)
+print(f"--- 2. Extrair Características dos Volumes (wavelet: {WAVELET}) ---")
+X_p1, y_p1 = extrair_caracteristicas_volume(mri_p1, gt_p1, wavelet=WAVELET)
+X_p4, y_p4 = extrair_caracteristicas_volume(mri_p4, gt_p4, wavelet=WAVELET)
+X_test, y_test = extrair_caracteristicas_volume(mri_p5, gt_p5, wavelet=WAVELET)
+print(f"Características por píxel: {X_test.shape[1]}")
 
 # Juntar os volumes de treino
 X_train = np.vstack([X_p1, X_p4])
