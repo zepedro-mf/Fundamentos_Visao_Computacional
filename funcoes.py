@@ -171,22 +171,6 @@ def gerar_nomes_caracteristicas(num_niveis, wavelet=None, usar_canny_hough=False
     return nomes
 
 
-def mascara_bounding_box_2d(shape_2d, cx, cy, raio, fator_largura=2.5, fator_altura=2.5):
-    """
-    Devolve uma máscara booleana 2D (H, W) True dentro de uma bounding box centrada
-    em (cx, cy) e dimensionada pelo raio do Hough.
-    """
-    H, W = shape_2d
-    yy, xx = np.ogrid[:H, :W]
-
-    meia_largura = max(raio * fator_largura, 1.0)
-    meia_altura  = max(raio * fator_altura, 1.0)
-
-    dentro_x = np.abs(xx - cx) <= meia_largura
-    dentro_y = np.abs(yy - cy) <= meia_altura
-    return dentro_x & dentro_y
-
-
 #-------------------------------------------------------------------------------------------------------------
 
 def extrair_caracteristicas_volume(mri_norm, gt=None, sigma_fixo=1.0, num_niveis=3,
@@ -300,33 +284,6 @@ def calcular_dice_score(y_true, y_pred):
     dice_scores["Media"] = np.mean([dice_scores["RV"], dice_scores["MYO"], dice_scores["LV"]])
     
     return dice_scores
-
-#------------------------------------------------------------
-
-def gerar_nomes_caracteristicas(num_niveis, wavelet=None, usar_canny_hough=False):
-    """Gera automaticamente a lista de legendas consoante os níveis, wavelet e prior Hough."""
-    nomes = ["1. Intensidade Original"]
-    idx = 2
-
-    for nivel in range(1, num_niveis + 1):
-        nomes.append(f"{idx}. Gaussiana Nível {nivel}")
-        nomes.append(f"{idx+1}. Gradiente Nível {nivel}")
-        nomes.append(f"{idx+2}. Laplaciano Nível {nivel}")
-        idx += 3
-
-    if wavelet is not None:
-        nomes.extend([
-            f"{idx}. SWT cA (Aprox)",
-            f"{idx+1}. SWT cH (Horiz)",
-            f"{idx+2}. SWT cV (Vert)",
-            f"{idx+3}. SWT cD (Diag)"
-        ])
-        idx += 4
-
-    if usar_canny_hough:
-        nomes.append(f"{idx}. Prior Canny+Hough")
-
-    return nomes
 
 #------------------------------------------------------------
 
@@ -569,27 +526,39 @@ def mascara_bounding_box_2d(shape_2d, cx, cy, raio, fator_largura=2.5, fator_alt
 
 #------------------------------------------------------------------------------------
 
-def pos_processar_morfologia(vol_pred, min_pixeis=20, usar_abertura=False, raio_abertura=1):
+def _disco_estruturante(raio):
+    """Cria um elemento estruturante circular 2D com o raio indicado."""
+    if raio <= 1:
+        return ndimage.generate_binary_structure(2, 1)
+    yy, xx = np.ogrid[-raio:raio + 1, -raio:raio + 1]
+    return (xx ** 2 + yy ** 2) <= (raio ** 2)
+
+
+def pos_processar_morfologia(vol_pred, min_pixeis=20, usar_abertura=False, raio_abertura=1,
+                             usar_fecho=True, raio_fecho=2, preencher_buracos=True,
+                             manter_maior_componente=True, raio_proximidade=4):
     """
-    Limpa ruído isolado e pequenas regiões espúrias num volume 3D de rótulos
-    (0 = fundo, 1 = RV, 2 = MYO, 3 = LV), processando fatia a fatia e por classe.
+    Pós-processamento morfológico 3D/2D para segmentação cardíaca:
+    1. Abertura opcional e Fecho morfológico por classe (suaviza e fecha lacunas).
+    2. Preenchimento de buracos internos em LV (3) e RV (1).
+    3. Remoção de componentes pequenas (< min_pixeis) por classe/fatia.
+    4. Filtro de proximidade 3D: mantém apenas o aglomerado cardíaco principal
+       (maior componente conexa de (vol > 0) com tolerância de raio_proximidade),
+       eliminando falsos positivos distantes (estômago, parede torácica).
     """
     H, W, num_fatias = vol_pred.shape
     vol_limpo = np.zeros_like(vol_pred)
 
-    estrutura_conexo = ndimage.generate_binary_structure(2, 2)  # conectividade 8
-    if raio_abertura <= 1:
-        estrutura_abertura = ndimage.generate_binary_structure(2, 1)  # cruz suave 3x3
-    else:
-        yy, xx = np.ogrid[-raio_abertura:raio_abertura + 1, -raio_abertura:raio_abertura + 1]
-        estrutura_abertura = (xx ** 2 + yy ** 2) <= (raio_abertura ** 2)
+    estrutura_conexo = ndimage.generate_binary_structure(2, 2)
+    estrutura_abertura = _disco_estruturante(raio_abertura)
+    estrutura_fecho = _disco_estruturante(raio_fecho)
 
     for z in range(num_fatias):
         fatia = vol_pred[:, :, z]
         fatia_out = np.zeros_like(fatia)
 
-        # Processa do rótulo mais específico/prioritário ou em ordem fixa (1, 2, 3)
-        for rotulo in [1, 2, 3]:
+        # Ordem de prioridade: LV (3) -> MYO (2) -> RV (1) para preservar buracos preenchidos do LV
+        for rotulo in [3, 2, 1]:
             mascara = (fatia == rotulo)
             if not np.any(mascara):
                 continue
@@ -597,7 +566,13 @@ def pos_processar_morfologia(vol_pred, min_pixeis=20, usar_abertura=False, raio_
             if usar_abertura:
                 mascara = ndimage.binary_opening(mascara, structure=estrutura_abertura)
 
-            # Remove componentes conexas pequenas (ruído fora/dentro)
+            if usar_fecho:
+                mascara = ndimage.binary_closing(mascara, structure=estrutura_fecho)
+
+            if preencher_buracos and rotulo in (1, 3):
+                mascara = ndimage.binary_fill_holes(mascara)
+
+            # Remove componentes conexas pequenas por fatia
             rotuladas, n_comp = ndimage.label(mascara, structure=estrutura_conexo)
             if n_comp > 0:
                 contagens = np.bincount(rotuladas.ravel())
@@ -607,9 +582,221 @@ def pos_processar_morfologia(vol_pred, min_pixeis=20, usar_abertura=False, raio_
                         mascara_filtrada |= (rotuladas == comp_id)
                 mascara = mascara_filtrada
 
-            # Evita sobreposição entre classes numa mesma fatia
             fatia_out[mascara & (fatia_out == 0)] = rotulo
 
         vol_limpo[:, :, z] = fatia_out
 
+    # Filtro espacial de proximidade 3D: mantém apenas o maior aglomerado cardíaco
+    if manter_maior_componente and np.any(vol_limpo > 0):
+        coracao_bin = (vol_limpo > 0)
+        if raio_proximidade > 0:
+            est_prox = _disco_estruturante(raio_proximidade)
+            mascara_prox = np.zeros_like(coracao_bin, dtype=bool)
+            for z in range(num_fatias):
+                if np.any(coracao_bin[:, :, z]):
+                    mascara_prox[:, :, z] = ndimage.binary_dilation(coracao_bin[:, :, z], structure=est_prox)
+        else:
+            mascara_prox = coracao_bin
+
+        rot_3d, n_comp_3d = ndimage.label(mascara_prox, structure=ndimage.generate_binary_structure(3, 3))
+        if n_comp_3d > 0:
+            # Conta apenas píxeis reais do coração (não os dilatados) em cada componente 3D
+            contagens_reais = np.bincount(rot_3d[coracao_bin])
+            if len(contagens_reais) > 1:
+                maior_id = int(np.argmax(contagens_reais[1:])) + 1
+                vol_limpo[rot_3d != maior_id] = 0
+
     return vol_limpo
+
+#------------------------------------------------------------------------------------
+
+def extrair_features_estagio2_rv(mri_norm, vol_pred_estagio1):
+    """
+    Gera 3 características anatómicas para o Estágio 2 (especialista em RV)
+    a partir da previsão de LV (3) e MYO (2) obtida no Estágio 1:
+    1. Distância euclidiana à parede externa de (MYO | LV) na fatia.
+    2. Intensidade calibrada pela mediana do sangue do LV previsto no paciente.
+    3. Indicador binário se o píxel já pertence a (MYO | LV) no Estágio 1.
+    """
+    H, W, num_fatias = mri_norm.shape
+    mask_lv_3d = (vol_pred_estagio1 == 3)
+    if np.any(mask_lv_3d):
+        mediana_lv = float(np.median(mri_norm[mask_lv_3d]))
+    else:
+        mediana_lv = float(np.percentile(mri_norm, 95))
+    mediana_lv = max(mediana_lv, 1.0)
+
+    lista_feat = []
+    for z in range(num_fatias):
+        fatia = mri_norm[:, :, z]
+        mask_anel = (vol_pred_estagio1[:, :, z] == 2) | (vol_pred_estagio1[:, :, z] == 3)
+
+        if np.any(mask_anel):
+            dist_myo = ndimage.distance_transform_edt(~mask_anel).astype(np.float32)
+        else:
+            dist_myo = np.full((H, W), 100.0, dtype=np.float32)
+
+        int_rel_lv = (fatia / mediana_lv).astype(np.float32)
+        dentro_anel = mask_anel.astype(np.float32)
+
+        lista_feat.append(
+            np.column_stack([dist_myo.ravel(), int_rel_lv.ravel(), dentro_anel.ravel()])
+        )
+
+    return np.vstack(lista_feat)
+
+
+# ------------------------------------------------------------------------------------
+# Estágio 2 (RV): balanceamento em banda e histerese de limiares
+# ------------------------------------------------------------------------------------
+
+SEM_ANEL = 100.0   # mesmo valor usado em extrair_features_estagio2_rv
+
+
+def balancear_rv_banda(X2_tr, y_rv_tr, dist_myo_tr,
+                       prop_banda=2.5, prop_longe=0.5,
+                       raio_banda=25.0, random_state=42):
+    """
+    Balanceia o treino do Estágio 2 (RV) dando prioridade a negativos difíceis
+    próximos da parede externa de MYO|LV (0 < dist_myo <= raio_banda).
+    """
+    rng = np.random.default_rng(random_state)
+    idx_pos = np.where(y_rv_tr == 1)[0]
+    n_pos = len(idx_pos)
+
+    # Negativos difíceis: imediatamente a seguir à parede externa de MYO|LV
+    idx_banda = np.where((y_rv_tr == 0) & (dist_myo_tr > 0) & (dist_myo_tr <= raio_banda))[0]
+    # Negativos fáceis: dentro do anel (MYO|LV) ou longe do coração
+    idx_longe = np.where((y_rv_tr == 0) & ((dist_myo_tr == 0) | (dist_myo_tr > raio_banda)))[0]
+
+    n_banda = min(len(idx_banda), int(n_pos * prop_banda))
+    n_longe = min(len(idx_longe), int(n_pos * prop_longe))
+
+    sel_banda = (
+        rng.choice(idx_banda, size=n_banda, replace=False)
+        if n_banda > 0 else np.array([], dtype=idx_pos.dtype)
+    )
+    sel_longe = (
+        rng.choice(idx_longe, size=n_longe, replace=False)
+        if n_longe > 0 else np.array([], dtype=idx_pos.dtype)
+    )
+
+    idx_finais = np.concatenate([idx_pos, sel_banda, sel_longe])
+    rng.shuffle(idx_finais)
+    return X2_tr[idx_finais], y_rv_tr[idx_finais]
+
+
+def probabilidade_para_volume(p_flat, shape):
+    """P(RV) em vetor (N_pixeis,) -> volume (H, W, S), na mesma ordem de extrair_caracteristicas_volume."""
+    H, W, S = shape
+    return np.moveaxis(p_flat.reshape((S, H, W)), 0, -1)
+
+
+def distancia_ao_anel_volume(anel):
+    """
+    Distância (em píxeis) de cada píxel ao anel MYO|LV, calculada fatia a fatia em 2D
+    (as fatias são anisotrópicas, por isso não se usa EDT 3D em píxeis).
+    Fatias sem anel ficam a SEM_ANEL.
+    """
+    H, W, S = anel.shape
+    dist = np.full((H, W, S), SEM_ANEL, dtype=np.float32)
+    for z in range(S):
+        if np.any(anel[:, :, z]):
+            dist[:, :, z] = ndimage.distance_transform_edt(~anel[:, :, z])
+    return dist
+
+
+def calcular_dist_max_rv(gt_lista, percentil=98):
+    """
+    Tampa geométrica aprendida no treino: percentil da distância dos píxeis de RV do GT
+    ao anel MYO|LV do GT. Chamar apenas com os volumes dos pacientes de TREINO de cada fold.
+    """
+    distancias = []
+    for gt in gt_lista:
+        anel = (gt == 2) | (gt == 3)
+        d = distancia_ao_anel_volume(anel)[gt == 1]
+        d_val = d[d < SEM_ANEL]
+        if len(d_val) > 0:
+            distancias.append(d_val)
+    if not distancias:
+        return None
+    return float(np.percentile(np.concatenate(distancias), percentil))
+
+
+def _rotular(candidatos, por_fatia):
+    """Componentes conexas em 3D (6-conectividade) ou fatia a fatia (2D, rótulos únicos)."""
+    if not por_fatia:
+        return ndimage.label(candidatos, structure=ndimage.generate_binary_structure(3, 1))
+    rotulos = np.zeros(candidatos.shape, dtype=np.int32)
+    est2d = ndimage.generate_binary_structure(2, 1)
+    n = 0
+    for z in range(candidatos.shape[2]):
+        r, k = ndimage.label(candidatos[:, :, z], structure=est2d)
+        r[r > 0] += n
+        rotulos[:, :, z] = r
+        n += k
+    return rotulos, n
+
+
+def histerese_rv(p_rv, anel, dist_ao_anel, t_baixo=0.35, t_alto=0.60,
+                 dist_max=None, dist_contacto=3, por_fatia=False):
+    """
+    Histerese de limiares para o RV (saída do estágio 2):
+      forte      : P(RV) >= t_alto e junto ao anel MYO|LV -> semente
+      intermédio : t_baixo <= P(RV) < t_alto              -> fica só se ligado a uma semente
+      fraco      : P(RV) < t_baixo (ou > dist_max)        -> sai
+    Devolve uma máscara booleana (H, W, S) do RV.
+    """
+    candidatos = (p_rv >= t_baixo) & ~anel
+    if dist_max is not None:
+        candidatos &= (dist_ao_anel <= dist_max)
+
+    sementes = (p_rv >= t_alto) & (dist_ao_anel <= dist_contacto) & candidatos
+    rotulos, _ = _rotular(candidatos, por_fatia)
+    ids = np.unique(rotulos[sementes])
+    return np.isin(rotulos, ids[ids > 0])
+
+
+def compor_com_rv(vol_estagio1, mascara_rv):
+    """Mantém LV e MYO do estágio 1 e substitui o RV pela máscara da histerese."""
+    vol = vol_estagio1.copy()
+    vol[vol == 1] = 0
+    vol[mascara_rv & (vol == 0)] = 1
+    return vol
+
+
+def _metricas_rv(rv_pred, rv_gt):
+    tp = np.logical_and(rv_pred, rv_gt).sum()
+    fp = np.logical_and(rv_pred, ~rv_gt).sum()
+    fn = np.logical_and(~rv_pred, rv_gt).sum()
+    den = 2 * tp + fp + fn
+    return {
+        "DSC": 2 * tp / den if den > 0 else 1.0,
+        # NaN (e não 1.0) quando não se prevê nada: assim um RV vazio não parece "100% preciso"
+        "Prec": tp / (tp + fp) if (tp + fp) > 0 else np.nan,
+        "Rec": tp / (tp + fn) if (tp + fn) > 0 else np.nan,
+        "rv_vazio": bool(rv_pred.sum() == 0),
+    }
+
+
+def avaliar_grelha_histerese(p_rv, vol_estagio1, gt, dist_max,
+                             t_baixos=(0.25, 0.35, 0.45), t_altos=(0.50, 0.60, 0.70),
+                             dist_contacto=3, por_fatia=False):
+    """
+    Para UM volume de teste: métricas do RV para cada (t_baixo, t_alto) e para a referência
+    sem histerese (limiar único 0.5). Devolve uma lista de dicionários.
+    """
+    anel = (vol_estagio1 == 2) | (vol_estagio1 == 3)
+    dist = distancia_ao_anel_volume(anel)
+    rv_gt = (gt == 1)
+
+    linhas = [dict(config="sem histerese (0.5)", t_baixo=0.5, t_alto=0.5,
+                   **_metricas_rv((p_rv >= 0.5) & ~anel, rv_gt))]
+    for tb in t_baixos:
+        for ta in t_altos:
+            if ta < tb:
+                continue
+            rv = histerese_rv(p_rv, anel, dist, tb, ta, dist_max, dist_contacto, por_fatia)
+            linhas.append(dict(config="histerese", t_baixo=tb, t_alto=ta,
+                               **_metricas_rv(rv, rv_gt)))
+    return linhas

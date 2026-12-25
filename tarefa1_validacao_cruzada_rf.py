@@ -24,10 +24,15 @@ USAR_DIST_RADIAL = True
 USAR_LOCAL_STD   = True
 USAR_DOG         = True
 USAR_HESSIANA    = True
-USAR_MORFOLOGIA  = True
-MIN_PIXEIS_MORF  = 20
-USAR_ABERTURA    = False
-RAIO_ABERTURA    = 1
+USAR_MORFOLOGIA         = True
+MIN_PIXEIS_MORF         = 20
+USAR_ABERTURA           = False
+RAIO_ABERTURA           = 1
+USAR_FECHO              = True
+RAIO_FECHO              = 2
+PREENCHER_BURACOS       = True
+MANTER_MAIOR_COMPONENTE = True
+RAIO_PROXIMIDADE        = 4
 
 pacientes_info = [
     {
@@ -80,6 +85,7 @@ for p in pacientes_info:
 print(f"Total de características por píxel: {dados_pacientes[0]['X'].shape[1]}")
 print("\n=== ETAPA 2: Validação Cruzada (Leave-One-Patient-Out) ===")
 
+dices_antes_folds = []
 dices_folds = []
 prec_folds = []
 rec_folds = []
@@ -96,15 +102,24 @@ for fold_idx, teste in enumerate(dados_pacientes):
 
     y_pred = rf.predict(teste["X"])
     H, W, num_fatias = teste["shape"]
-    vol_pred = np.moveaxis(y_pred.reshape((num_fatias, H, W)), 0, -1)
+    vol_pred_antes = np.moveaxis(y_pred.reshape((num_fatias, H, W)), 0, -1)
+    dices_antes = calcular_dice_score(teste["y"], y_pred)
+    dices_antes_folds.append(dices_antes)
 
     if USAR_MORFOLOGIA:
         vol_pred = pos_processar_morfologia(
-            vol_pred,
+            vol_pred_antes,
             min_pixeis=MIN_PIXEIS_MORF,
             usar_abertura=USAR_ABERTURA,
             raio_abertura=RAIO_ABERTURA,
+            usar_fecho=USAR_FECHO,
+            raio_fecho=RAIO_FECHO,
+            preencher_buracos=PREENCHER_BURACOS,
+            manter_maior_componente=MANTER_MAIOR_COMPONENTE,
+            raio_proximidade=RAIO_PROXIMIDADE,
         )
+    else:
+        vol_pred = vol_pred_antes
 
     y_pred_eval = np.moveaxis(vol_pred, -1, 0).ravel()
 
@@ -117,15 +132,14 @@ for fold_idx, teste in enumerate(dados_pacientes):
 
     print(
         f"\n--- FOLD {fold_idx + 1}: Teste em {teste['id']} ---\n"
-        f"DSC  : RV={dices['RV']*100:.1f}%, MYO={dices['MYO']*100:.1f}%, "
+        f"Antes Morf : RV={dices_antes['RV']*100:.1f}%, MYO={dices_antes['MYO']*100:.1f}%, "
+        f"LV={dices_antes['LV']*100:.1f}% | Média={dices_antes['Media']*100:.1f}%\n"
+        f"Após Morf  : RV={dices['RV']*100:.1f}%, MYO={dices['MYO']*100:.1f}%, "
         f"LV={dices['LV']*100:.1f}% | Média={dices['Media']*100:.1f}%\n"
-        f"Prec : RV={pr['RV']['Precision']*100:.1f}%, MYO={pr['MYO']['Precision']*100:.1f}%, "
-        f"LV={pr['LV']['Precision']*100:.1f}% | Média={pr['Media']['Precision']*100:.1f}%\n"
-        f"Rec  : RV={pr['RV']['Recall']*100:.1f}%, MYO={pr['MYO']['Recall']*100:.1f}%, "
-        f"LV={pr['LV']['Recall']*100:.1f}% | Média={pr['Media']['Recall']*100:.1f}%"
+        f"Prec / Rec : Prec={pr['Media']['Precision']*100:.1f}% | Rec={pr['Media']['Recall']*100:.1f}%"
     )
 
-    # Visualização com sobreposição transparente na fatia central
+    # Visualização com sobreposição transparente na fatia central (3 painéis)
     fatia_idx = num_fatias // 2
     fatia_img = teste["mri"][:, :, fatia_idx]
     fatia_gt = teste["gt"][:, :, fatia_idx]
@@ -157,14 +171,16 @@ for fold_idx, teste in enumerate(dados_pacientes):
     plt.tight_layout()
     plt.show()
 
-print("\n" + "=" * 68)
+print("\n" + "=" * 75)
 print("=== RESUMO FINAL VALIDAÇÃO CRUZADA (Média ± Desvio Padrão) ===")
-print("=" * 68)
+print("=" * 75)
 for reg in ["RV", "MYO", "LV", "Media"]:
+    da_vals = [d[reg] * 100 for d in dices_antes_folds]
     d_vals = [d[reg] * 100 for d in dices_folds]
     p_vals = [p[reg] * 100 for p in prec_folds]
     r_vals = [r[reg] * 100 for r in rec_folds]
     print(
-        f"{reg:6s} | DSC: {np.mean(d_vals):5.2f}±{np.std(d_vals):4.2f}% | "
+        f"{reg:6s} | DSC Antes: {np.mean(da_vals):5.2f}% | "
+        f"DSC Após Morf: {np.mean(d_vals):5.2f}±{np.std(d_vals):4.2f}% | "
         f"Prec: {np.mean(p_vals):5.2f}% | Rec: {np.mean(r_vals):5.2f}%"
     )
