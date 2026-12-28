@@ -39,11 +39,11 @@ USAR_HISTERESE   = True   # True: histerese (sem morfologia sobreposta) | False:
 LIMIAR_PROB_RV   = 0.50   # Usado apenas se USAR_HISTERESE = False
 
 # Parâmetros da histerese RV
-T_BAIXO          = 0.35
-T_ALTO           = 0.65
+T_BAIXO          = 0.25
+T_ALTO           = 0.80
 DIST_CONTACTO    = 3
 PERCENTIL_DIST   = 98
-POR_FATIA        = True
+POR_FATIA        = False
 
 # Grelha de avaliação comparativa
 GRELHA_T_BAIXOS  = (0.25, 0.35, 0.45, 0.55)

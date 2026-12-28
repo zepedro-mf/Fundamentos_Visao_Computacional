@@ -421,12 +421,13 @@ def detetar_bordas_canny(fatia, sigma_blur=1.5, canny_low=30, canny_high=90):
 
 #---------------------------------------------------------------------
 
-def detetar_circulo_hough_volume(mri_norm, raio_min=20, raio_max=46, passo_raio=2,
-                                 sigma_blur=1.5, canny_low=30, canny_high=90):
+def detetar_circulo_hough_volume(mri_norm, raio_min=16, raio_max=42, passo_raio=2,
+                                 sigma_blur=1.5, canny_low=30, canny_high=90,
+                                 margem=0.18, num_candidatos=10):
     """
-    Aplica Canny + Transformada de Hough Circular em todas as fatias do volume e
-    acumula os votos no espaço de parâmetros para localizar de forma robusta
-    o centro (cx, cy) e o raio dominante do Ventrículo Esquerdo.
+    Aplica Canny + Transformada de Hough Circular em todas as fatias do volume,
+    exclui centros muito próximos das margens externas e re-pontua os principais
+    candidatos pelo contraste interior (sangue brilhante) vs. anel (miocárdio escuro).
     """
     radii = np.arange(raio_min, raio_max, passo_raio)
     H, W, num_fatias = mri_norm.shape
@@ -441,8 +442,44 @@ def detetar_circulo_hough_volume(mri_norm, raio_min=20, raio_max=46, passo_raio=
         )
         acumulador_volume += hough_circle(bordas, radii)
 
-    _, cx, cy, rad = hough_circle_peaks(acumulador_volume, radii, total_num_peaks=1)
-    return int(cx[0]), int(cy[0]), int(rad[0])
+    # Descartar centros encostados às margens externas (parede torácica / gordura)
+    if margem > 0:
+        my, mx = int(H * margem), int(W * margem)
+        acumulador_volume[:, :my, :] = 0
+        acumulador_volume[:, H - my:, :] = 0
+        acumulador_volume[:, :, :mx] = 0
+        acumulador_volume[:, :, W - mx:] = 0
+
+    accs, cxs, cys, rs = hough_circle_peaks(
+        acumulador_volume,
+        radii,
+        min_xdistance=20,
+        min_ydistance=20,
+        total_num_peaks=num_candidatos,
+    )
+
+    # Re-pontuar candidatos pelo contraste entre interior (LV) e anel (MYO)
+    yy, xx = np.ogrid[:H, :W]
+    s_ini = max(0, num_fatias // 2 - 2)
+    s_fim = min(num_fatias, num_fatias // 2 + 3)
+    mri_med = np.median(mri_norm[:, :, s_ini:s_fim], axis=2)
+
+    melhor_score = -1e18
+    bx, by, br = int(cxs[0]), int(cys[0]), int(rs[0])
+    for a, cx, cy, r in zip(accs, cxs, cys, rs):
+        d2 = (xx - cx) ** 2 + (yy - cy) ** 2
+        dentro = d2 <= (0.75 * r) ** 2
+        anel = (d2 >= (1.0 * r) ** 2) & (d2 <= (1.35 * r) ** 2)
+        if np.any(dentro) and np.any(anel):
+            int_dentro = float(np.mean(mri_med[dentro]))
+            int_anel = float(np.mean(mri_med[anel]))
+            contraste = max(0.0, int_dentro - int_anel)
+            score = a * (0.25 + contraste / 100.0)
+            if score > melhor_score:
+                melhor_score = score
+                bx, by, br = int(cx), int(cy), int(r)
+
+    return bx, by, br
 
 #---------------------------------------------------------------------
 

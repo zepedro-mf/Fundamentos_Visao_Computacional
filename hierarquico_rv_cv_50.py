@@ -3,6 +3,8 @@ import time
 from pathlib import Path
 
 import numpy as np
+import matplotlib
+matplotlib.use("Agg")  # Evita erro Tkinter com n_jobs=-1 (este script só guarda PNGs)
 import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap
 from sklearn.ensemble import RandomForestClassifier
@@ -31,10 +33,11 @@ from funcoes import (
 # ==========================================
 PASTA_DADOS       = "reduced_set"
 USAR_TODOS_FRAMES = False  # False: 1 frame/paciente (~50 vols) | True: ambos (~100 vols)
-MAX_PACIENTES     = 10     # Teste rápido! Depois muda para None para correr os 50
+MAX_PACIENTES     = None     # Teste rápido! Depois muda para None para correr os 50
 
 N_FOLDS           = 5      # Validação cruzada externa (por paciente)
 N_FOLDS_OOF       = 4      # OOF interno para o Estágio 2 (por paciente)
+MAX_AMOSTRAS_RF   = 200_000  # Limita amostras por RF para correr rápido (None = tudo)
 
 SIGMA_FIXO        = 2.0
 NUM_NIVEIS        = 3
@@ -49,11 +52,11 @@ USAR_BANDA_RV     = True
 USAR_HISTERESE    = True
 LIMIAR_PROB_RV    = 0.50
 
-T_BAIXO           = 0.35
-T_ALTO            = 0.65
+T_BAIXO           = 0.45
+T_ALTO            = 0.80
 DIST_CONTACTO     = 3
 PERCENTIL_DIST    = 98
-POR_FATIA         = True
+POR_FATIA         = False
 
 GRELHA_T_BAIXOS   = (0.25, 0.35, 0.45, 0.55)
 GRELHA_T_ALTOS    = (0.50, 0.65, 0.80, 0.90)
@@ -100,6 +103,14 @@ def descobrir_pacientes(pasta_base, usar_todos_frames=False, max_pacientes=None)
     if max_pacientes is not None:
         pacientes = pacientes[:max_pacientes]
     return pacientes
+
+
+def _subamostrar_se_preciso(X, y, max_n, seed=42):
+    if max_n is None or len(y) <= max_n:
+        return X, y
+    rng = np.random.default_rng(seed)
+    idx = rng.choice(len(y), size=max_n, replace=False)
+    return X[idx], y[idx]
 
 
 def guardar_figura_comparacao(v_teste, vol_final, dices_e2, fold_idx, pasta_saida):
@@ -209,8 +220,7 @@ for fold_idx, (idx_tr, idx_te) in enumerate(kf_ext.split(pacientes)):
         Xb_v, yb_v = balancear_dados_treino(v["X"], v["y"], proporcao_fundo=2.0, random_state=42 + k)
         X1_list.append(Xb_v)
         y1_list.append(yb_v)
-    X1_bal = np.vstack(X1_list)
-    y1_bal = np.concatenate(y1_list)
+    X1_bal, y1_bal = _subamostrar_se_preciso(np.vstack(X1_list), np.concatenate(y1_list), MAX_AMOSTRAS_RF, seed=42 + fold_idx)
 
     rf1 = RandomForestClassifier(n_estimators=100, max_depth=15, n_jobs=-1, random_state=42)
     rf1.fit(X1_bal, y1_bal)
@@ -232,8 +242,9 @@ for fold_idx, (idx_tr, idx_te) in enumerate(kf_ext.split(pacientes)):
             yo_list.append(yb_o)
 
         rf_oof = RandomForestClassifier(n_estimators=100, max_depth=15, n_jobs=-1, random_state=42)
-        rf_oof.fit(np.vstack(Xo_list), np.concatenate(yo_list))
-        del Xo_list, yo_list
+        Xo_sub, yo_sub = _subamostrar_se_preciso(np.vstack(Xo_list), np.concatenate(yo_list), MAX_AMOSTRAS_RF, seed=100 * fold_idx + oof_idx)
+        rf_oof.fit(Xo_sub, yo_sub)
+        del Xo_list, yo_list, Xo_sub, yo_sub
 
         for k, v_alvo in enumerate(vols_o_val):
             Ha, Wa, Za = v_alvo["shape"]
@@ -257,8 +268,7 @@ for fold_idx, (idx_tr, idx_te) in enumerate(kf_ext.split(pacientes)):
             y2_list.append(y_rv_b)
 
     # --- ESTÁGIO 2: especialista binário em RV ---
-    X2_bal = np.vstack(X2_list)
-    y2_bal = np.concatenate(y2_list)
+    X2_bal, y2_bal = _subamostrar_se_preciso(np.vstack(X2_list), np.concatenate(y2_list), MAX_AMOSTRAS_RF, seed=200 + fold_idx)
     del X2_list, y2_list
 
     if USAR_BANDA_RV:
