@@ -11,6 +11,7 @@ Correr os scripts a partir de qualquer pasta, por exemplo `python tarefa1/valida
 | `tarefa1/ablacao_caracteristicas.py` | Quanto vale cada grupo de características (`--escalas`: cada tipo e cada escala sozinhos) |
 | `tarefa1/validacao_cruzada_rf.py` | Random Forest com validação cruzada (`--antigas` para as características originais) |
 | `tarefa1/ajuste_limiar.py` | Limiar de decisão e morfologia, escolhidos só com previsões OOF do treino |
+| `tarefa1/contexto_cv.py` | Teste de características de contexto (fase, movimento, fatias vizinhas); não adotadas |
 | `tarefa2/realimentacao_cv.py` | Realimentação de erros e amostras de fronteira: base, controlo aleatório, fronteiras, erros, ambas |
 | `tarefa3/ensembles_cv.py` | RF, ExtraTrees e gradient boosting; votação, média, média pesada e stacking |
 | `tarefa3/curvas_roc.py` | Figura ROC do melhor modelo individual e do melhor ensemble |

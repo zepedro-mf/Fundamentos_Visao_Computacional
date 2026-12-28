@@ -26,6 +26,7 @@ Sem decimação espacial; pirâmide gaussiana em cascata com sigma fixo; sem wav
 - Tarefa 4 avaliada (`resultados/tarefa4/`): Potts é a melhor variante; stacking + Potts dá 77,4% de DSC médio, o melhor sistema
 - Limiar ajustado em `tarefa1/ajuste_limiar.py` (pesos por estrutura escolhidos em OOF; morfologia sem fecho). Reutilizar `avaliacao.escolher_pesos` e `decidir`
 - Figuras das melhores e piores fatias em `resultados/tarefa4/`; o ponto fraco é o ápex, sobretudo o RV (`dsc_fatias.csv`)
+- Contexto (fase, movimento, fatias vizinhas) testado só com RF em `tarefa1/contexto_cv.py`: em separado não ajuda; as três juntas dão +0,9 pontos (p = 0,057) e não reduzem o RV inventado. Não adotado
 - Em falta: relatório
 - Atenção: em `tarefa3/hierarquico_rv_cv.py`, a grelha de `t_baixo`/`t_alto` é avaliada nos volumes de teste. Escolher limiares por ela é fuga de dados; escolher com o OOF do treino
 

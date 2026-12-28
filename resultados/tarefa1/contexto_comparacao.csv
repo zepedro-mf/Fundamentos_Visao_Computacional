@@ -1,0 +1,8 @@
+variante,referencia,diferenca_media,diferenca_dp,pacientes_melhores,n,p_wilcoxon
+fase,base,-0.153,0.7543,14,40,0.1088
+movimento,base,-0.1901,2.1235,15,40,0.2591
+vizinhas,base,-0.1327,1.8096,16,40,0.5537
+todas,base,0.8672,2.3227,24,40,0.0566
+todas,fase,1.0201,2.2047,29,40,0.0025
+todas,movimento,1.0573,1.4085,31,40,0.0
+todas,vizinhas,0.9999,1.6898,28,40,0.0002
