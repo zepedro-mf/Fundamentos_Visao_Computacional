@@ -11,7 +11,7 @@ Correr os scripts a partir de qualquer pasta, por exemplo `python tarefa1/valida
 | `tarefa1/ablacao_caracteristicas.py` | Quanto vale cada grupo de características (`--escalas`: cada tipo e cada escala sozinhos) |
 | `tarefa1/validacao_cruzada_rf.py` | Random Forest com validação cruzada (`--antigas` para as características originais) |
 | `tarefa1/ajuste_limiar.py` | Limiar de decisão e morfologia, escolhidos só com previsões OOF do treino |
-| `tarefa2/realimentacao_cv.py` | Realimentação de erros e amostras de fronteira (4 variantes) |
+| `tarefa2/realimentacao_cv.py` | Realimentação de erros e amostras de fronteira: base, controlo aleatório, fronteiras, erros, ambas |
 | `tarefa3/ensembles_cv.py` | RF + ExtraTrees + HistGradientBoosting |
 | `tarefa3/hierarquico_rv_cv.py` | Topologia em cascata: 2.º classificador especialista no RV, com histerese |
 | `resultados/tarefaN/` | Resultados gerados pelos scripts (CSV) |
@@ -19,7 +19,7 @@ Correr os scripts a partir de qualquer pasta, por exemplo `python tarefa1/valida
 | `relatorio/` | Relatório em LaTeX |
 | `reduced_set/`, `mini_ACDC/` | Dados |
 
-As tarefas 2 e 3 ainda usam as características originais e só a diástole. Falta passá-las para
+A tarefa 3 ainda usa as características originais e só a diástole. Falta passá-la para
 `avaliacao.py` e para as características revistas da tarefa 1. A tarefa 4 (graph cuts) não está feita.
 
 Dependências: `numpy scipy pandas scikit-learn scikit-image opencv-python nibabel matplotlib PyWavelets joblib`
