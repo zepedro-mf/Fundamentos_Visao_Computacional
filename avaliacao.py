@@ -197,9 +197,9 @@ def resumir(tabela):
     return pd.DataFrame(linhas).round(1)
 
 
-def guardar_csv(tabela, tarefa, nome):
+def guardar_csv(tabela, tarefa, nome, casas=4):
     pasta = PASTA_RESULTADOS / tarefa
     pasta.mkdir(parents=True, exist_ok=True)
     caminho = pasta / f"{nome}.csv"
-    pd.DataFrame(tabela).round(4).to_csv(caminho, index=False)
+    pd.DataFrame(tabela).round(casas).to_csv(caminho, index=False)
     print(f"Guardado: {caminho.relative_to(RAIZ)}")

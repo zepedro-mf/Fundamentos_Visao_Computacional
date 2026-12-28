@@ -22,9 +22,9 @@ Sem decimação espacial; pirâmide gaussiana em cascata com sigma fixo; sem wav
 - `avaliacao.py`: base comum (40 pacientes com GT dos 50, duas fases, folds por paciente, métricas, CSV). Usar em todas as tarefas
 - Tarefa 1 revista e avaliada: localização por movimento + Hough, cascata até sigma 8, posição relativa ao coração (`resultados/tarefa1/`)
 - Tarefa 2 avaliada com a nova base (`resultados/tarefa2/`): 1000 erros por volume piora, 500 é neutro a ligeiramente positivo, fronteiras não mudam; `ambas` (500 + 500) é a melhor, por pouco e sem prova estatística forte. Usar `ambas` na tarefa 3
-- Tarefa 3: scripts ainda com as características originais, só diástole e `MAX_PACIENTES = 10`; passar para `avaliacao.py`
+- Tarefa 3 avaliada (`resultados/tarefa3/`): melhor individual HGB 74,5%, melhor ensemble stacking 76,1% de DSC médio. Falta só passar `hierarquico_rv_cv.py` para a nova base (opcional)
 - Limiar ajustado em `tarefa1/ajuste_limiar.py` (pesos por estrutura escolhidos em OOF; morfologia sem fecho). Reutilizar `avaliacao.escolher_pesos` e `decidir`
-- Em falta: tarefa 3 com a nova base, graph cuts (IV), ROC, slices para anexo
+- Em falta: graph cuts (IV), piores e melhores slices para anexo, relatório
 - Atenção: em `tarefa3/hierarquico_rv_cv.py`, a grelha de `t_baixo`/`t_alto` é avaliada nos volumes de teste. Escolher limiares por ela é fuga de dados; escolher com o OOF do treino
 
 ## Regras de trabalho

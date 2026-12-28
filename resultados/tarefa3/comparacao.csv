@@ -1,0 +1,7 @@
+variante,referencia,diferenca_media,diferenca_dp,pacientes_melhores,n,p_wilcoxon
+voto,HGB,0.7697,3.0163,24,40,0.0867
+media,HGB,0.906,2.1418,28,40,0.0037
+media_pesada,HGB,0.8763,2.2685,29,40,0.0018
+stacking,HGB,1.5636,2.5119,30,40,0.0002
+ET,RF,-0.1209,3.1475,21,40,0.6948
+HGB,RF,0.2317,2.9687,24,40,0.5099
