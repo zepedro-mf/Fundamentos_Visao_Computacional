@@ -1,0 +1,126 @@
+% Compilar: pdflatex -> bibtex -> pdflatex -> pdflatex (no Overleaf basta "Recompile")
+\documentclass[12pt,a4paper]{article}
+
+% ---------- Língua e codificação ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[portuguese]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% ---------- Página ----------
+\usepackage[left=2.3cm,right=2.5cm,top=3cm,bottom=2.5cm,bindingoffset=0.5cm]{geometry}
+\usepackage{fancyhdr}
+\usepackage{indentfirst}
+
+% ---------- Figuras, tabelas e matemática ----------
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage[table]{xcolor}
+\usepackage{amsmath}
+
+% ---------- Código (não precisa de -shell-escape) ----------
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize, breaklines=true, frame=single,
+        language=Python, keywordstyle=\color{blue!70!black},
+        commentstyle=\color{gray},
+        literate={á}{{\'a}}1 {à}{{\`a}}1 {ã}{{\~a}}1 {â}{{\^a}}1 {é}{{\'e}}1
+                 {ê}{{\^e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {õ}{{\~o}}1 {ô}{{\^o}}1
+                 {ú}{{\'u}}1 {ç}{{\c{c}}}1}
+
+% ---------- Referências e ligações ----------
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+% ---------- Dados do trabalho ----------
+\newcommand{\titulo}{Segmentação Automática do Coração em Ressonância Magnética Cardíaca}
+\newcommand{\curso}{Mestrado em Eletrónica Médica}
+\newcommand{\uc}{Fundamentos de Visão Computacional}
+
+% Mostra o logótipo se existir; senão, o documento compila na mesma
+\newcommand{\logo}[2]{\IfFileExists{#2}{\includegraphics[scale=#1]{#2}}{}}
+
+% ---------- Cabeçalho e rodapé ----------
+\pagestyle{fancy}
+\fancyhf{}
+\setlength{\headheight}{40pt}
+\lhead{\logo{0.3}{Fotos template/EEUMLOGO.png}}
+\rhead{\footnotesize \curso\\ \uc}
+\cfoot{-- \thepage\ --}
+
+\begin{document}
+
+% ====================== CAPA ======================
+\begin{titlepage}
+  \centering
+  \logo{0.4}{Fotos template/EEUMLOGO-A.png}\par
+  \vspace{1.5cm}
+  \rule{\linewidth}{0.2mm}\\[0.4cm]
+  {\LARGE\bfseries Relatório do Trabalho Prático}\\[0.2cm]
+  \rule{\linewidth}{0.2mm}\\[1cm]
+  {\Large\bfseries \titulo}\\[1cm]
+  {\large \uc}\\[0.3cm]
+  {\large \curso}\par
+  \vfill
+  \begin{flushleft}
+    \textbf{Grupo XX:}\\ AXXXXXX, Nome\\ AXXXXXX, Nome
+  \end{flushleft}
+  \begin{flushright}
+    \textbf{Docentes:}\\ Nome do docente
+  \end{flushright}
+  \vspace{0.6cm}
+  {\bfseries Braga, XX de janeiro de 2027}
+\end{titlepage}
+
+% Sem índice: o enunciado não o permite. Máximo 12 páginas.
+\setcounter{page}{1}
+
+\section{Introdução}
+
+\section{Dados e Protocolo de Avaliação}
+% Dados, validação cruzada por paciente, DSC, Recall, Precision, AUC
+
+\section{Espaço de Características (Tarefa I)}
+
+\section{Realimentação de Erros (Tarefa II)}
+
+\section{Ensembles (Tarefa III)}
+
+\section{Graph Cuts (Tarefa IV)}
+
+\section{Discussão}
+% Comparação entre métodos e com o estado da arte
+
+\section{Conclusão}
+
+% Exemplo de tabela (descomentar e preencher com resultados reais)
+% \begin{table}[H]
+%   \centering
+%   \caption{Resultados por estrutura.}
+%   \begin{tabular}{lccc}
+%     \toprule
+%     Estrutura & DSC (\%) & Precision (\%) & Recall (\%) \\
+%     \midrule
+%     RV  & & & \\
+%     MYO & & & \\
+%     LV  & & & \\
+%     \bottomrule
+%   \end{tabular}
+% \end{table}
+
+% ============ Não contam para as 12 páginas ============
+\clearpage
+% \bibliographystyle{unsrtnat}   % descomentar quando houver \cite
+% \bibliography{referencias}
+
+\clearpage
+\appendix
+\section{Curvas ROC e AUC}
+\section{Melhores e Piores Slices}
+\section{Métricas por Imagem de Teste}
+
+\end{document}
