@@ -16,7 +16,14 @@ Em cada fold externo, só com os pacientes de treino:
      proporção das classes, por isso o mesmo limiar não serve para todas).
   3. Treino final e avaliação nos pacientes de teste, com a morfologia escolhida na tarefa I.
 
+    python tarefa2/realimentacao_cv.py          as cinco variantes
+    python tarefa2/realimentacao_cv.py --doses  só 500 erros e só 500 fronteiras (correr depois)
+
+O teste das doses separa duas explicações para o resultado de "ambas": a combinação, ou só o
+facto de levar metade dos erros. As 500 amostras são as mesmas que entram em "ambas".
+
 Saídas em resultados/tarefa2/: volumes.csv, fatias.csv, resumo.csv, comparacao.csv, pesos.csv
+(com --doses, os mesmos nomes com o prefixo doses_)
 """
 import sys
 import time
@@ -32,7 +39,7 @@ from scipy.stats import wilcoxon
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import KFold
 
-from avaliacao import (amostrar_treino, avaliar_volume, carregar_paciente, decidir,
+from avaliacao import (PASTA_RESULTADOS, amostrar_treino, avaliar_volume, carregar_paciente, decidir,
                        descobrir_pacientes, escolher_pesos, guardar_csv, obter_folds,
                        para_volume, resumir)
 from funcoes import extrair_caracteristicas_multiescala, pos_processar_morfologia
@@ -44,6 +51,7 @@ N_ARVORES = 100
 N_ARVORES_OOF = 50     # modelos internos mais leves: só escolhem erros e limiares
 PROFUNDIDADE = 15
 VARIANTES = ["base", "aleatorias", "fronteiras", "erros", "ambas"]
+VARIANTES_DOSES = ["base", "fronteiras_500", "erros_500"]   # a base repete-se para obter os erros
 
 
 def mascara_fronteiras(gt):
@@ -80,10 +88,10 @@ def amostras_variante(vol, variante, erros):
     partes = [vol["base"]]
     if variante == "aleatorias":
         partes.append(vol["aleatorias"])
-    if variante in ("fronteiras", "ambas"):
+    if variante in ("fronteiras", "fronteiras_500", "ambas"):
         n = N_EXTRA if variante == "fronteiras" else N_EXTRA // 2
         partes.append((vol["fronteiras"][0][:n], vol["fronteiras"][1][:n]))
-    if variante in ("erros", "ambas"):
+    if variante in ("erros", "erros_500", "ambas"):
         i = erros[: N_EXTRA if variante == "erros" else N_EXTRA // 2]
         partes.append((X_r[i], y_r[i]))
     return partes
@@ -129,22 +137,21 @@ def testar_paciente(pac, modelos, pesos):
     return linhas, fatias
 
 
-def comparar(tabela):
-    """Diferença de DSC por paciente (média das 2 fases) face à base e ao controlo aleatório."""
+def comparar(tabela, pares):
+    """Diferença de DSC por paciente (média das 2 fases) para cada par (variante, referência)."""
     por_pac = tabela.groupby(["variante", "paciente"]).DSC_Media.mean().unstack("variante") * 100
     linhas = []
-    for a in VARIANTES[1:]:
-        for ref in ("base", "aleatorias"):
-            if a == ref:
-                continue
-            d = por_pac[a] - por_pac[ref]
-            linhas.append({"variante": a, "referencia": ref, "diferenca_media": d.mean(),
-                           "diferenca_dp": d.std(), "pacientes_melhores": int((d > 0).sum()),
-                           "n": len(d), "p_wilcoxon": wilcoxon(d).pvalue})
+    for a, ref in pares:
+        d = por_pac[a] - por_pac[ref]
+        linhas.append({"variante": a, "referencia": ref, "diferenca_media": d.mean(),
+                       "diferenca_dp": d.std(), "pacientes_melhores": int((d > 0).sum()),
+                       "n": len(d), "p_wilcoxon": wilcoxon(d).pvalue})
     return pd.DataFrame(linhas)
 
 
 if __name__ == "__main__":
+    doses = "--doses" in sys.argv
+    variantes = VARIANTES_DOSES if doses else VARIANTES
     pacientes = descobrir_pacientes()
     par = Parallel(n_jobs=-1)
     dados = {p["id"]: r for p, r in zip(pacientes, par(delayed(preparar_paciente)(p) for p in pacientes))}
@@ -164,33 +171,42 @@ if __name__ == "__main__":
         n_erros = np.array([len(e) for e in erros.values()])
 
         # 2. Limiar próprio de cada variante
-        for variante in VARIANTES[1:]:
+        for variante in variantes[1:]:
             oof[variante] = prever_oof(dados, ids, variante, erros, 100 + i)
         w = par(delayed(pesos_de)({pid: [{"id": v["id"], "reserva": (None, v["reserva"][1])} for v in dados[pid]]
-                                   for pid in ids}, ids, oof[x]) for x in VARIANTES[1:])
-        pesos = dict(zip(VARIANTES, [w_base, *w]))
+                                   for pid in ids}, ids, oof[x]) for x in variantes[1:])
+        pesos = dict(zip(variantes, [w_base, *w]))
         del oof
 
         # 3. Modelos finais e teste
-        modelos = {x: treinar(dados, ids, x, erros, N_ARVORES).set_params(n_jobs=1) for x in VARIANTES}
+        modelos = {x: treinar(dados, ids, x, erros, N_ARVORES).set_params(n_jobs=1) for x in variantes}
         for l, f in par(delayed(testar_paciente)(p, modelos, pesos) for p in pacientes if p["id"] in teste):
             linhas += [{"fold": i, **x} for x in l]
             fatias += [{"fold": i, **x} for x in f]
-        for x in VARIANTES:
+        for x in variantes:
             registo.append({"fold": i, "variante": x, "peso_RV": pesos[x][1], "peso_MYO": pesos[x][2],
                             "peso_LV": pesos[x][3], "erros_por_volume_media": n_erros.mean(),
                             "erros_por_volume_min": n_erros.min()})
         t = pd.DataFrame(linhas)
         d = t[t.fold == i].groupby("variante").DSC_Media.mean() * 100
-        print(f"Fold {i}/5: " + ", ".join(f"{x}={d[x]:.1f}" for x in VARIANTES)
+        print(f"Fold {i}/5: " + ", ".join(f"{x}={d[x]:.1f}" for x in variantes)
               + f" | erros/vol: média {n_erros.mean():.0f}, mín {n_erros.min()} [{time.time() - t0:.0f} s]", flush=True)
 
     tabela = pd.DataFrame(linhas)
-    resumo = pd.concat([resumir(tabela[tabela.variante == x]).assign(variante=x) for x in VARIANTES])
+    resumo = pd.concat([resumir(tabela[tabela.variante == x]).assign(variante=x) for x in variantes])
     print(resumo[resumo.fase == "ambas"].to_string(index=False))
     print(resumo[(resumo.fase != "ambas") & (resumo.estrutura.isin(["RV", "Media"]))].to_string(index=False))
-    comp = comparar(tabela)
+    if doses:
+        anterior = pd.read_csv(PASTA_RESULTADOS / "tarefa2" / "volumes.csv")
+        # A base repetida tem de coincidir com a da execução principal (mesmas sementes)
+        a, b = (t[t.variante == "base"].set_index("id").DSC_Media.sort_index() for t in (tabela, anterior))
+        print(f"Diferença máxima entre as duas execuções da base: {(a - b).abs().max():.5f}")
+        comp = comparar(pd.concat([tabela[tabela.variante != "base"], anterior]),
+                        [("erros_500", "base"), ("fronteiras_500", "base"), ("erros_500", "erros"),
+                         ("ambas", "erros_500"), ("ambas", "fronteiras_500")])
+    else:
+        comp = comparar(tabela, [(x, ref) for x in variantes[1:] for ref in ("base", "aleatorias") if x != ref])
     print(comp.round(3).to_string(index=False))
     for nome, t in [("volumes", tabela), ("fatias", fatias), ("resumo", resumo), ("comparacao", comp),
                     ("pesos", registo)]:
-        guardar_csv(t, "tarefa2", nome)
+        guardar_csv(t, "tarefa2", f"doses_{nome}" if doses else nome)

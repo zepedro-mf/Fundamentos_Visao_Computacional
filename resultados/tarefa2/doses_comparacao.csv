@@ -1,0 +1,6 @@
+variante,referencia,diferenca_media,diferenca_dp,pacientes_melhores,n,p_wilcoxon
+erros_500,base,0.5761,3.7829,28,40,0.1744
+fronteiras_500,base,0.0017,1.5407,19,40,0.8472
+erros_500,erros,2.8981,2.1022,36,40,0.0
+ambas,erros_500,0.4776,1.605,22,40,0.1499
+ambas,fronteiras_500,1.0519,3.3182,30,40,0.0035
