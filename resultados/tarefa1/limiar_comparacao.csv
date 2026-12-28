@@ -1,0 +1,17 @@
+regra,morfologia,DSC_RV,DSC_MYO,DSC_LV,DSC_Media,Recall_Media,Precision_Media
+argmax,nenhuma,59.7062,66.4201,77.5119,67.8794,86.4436,59.7358
+argmax,maior_componente,60.3822,66.6615,78.1703,68.4046,86.2906,60.5672
+argmax,componente_buracos,60.1605,66.6919,78.1879,68.3468,86.4159,60.4326
+argmax,completa,58.7096,65.1639,77.4487,67.1074,86.6054,58.6024
+correcao_prior,nenhuma,53.3461,68.2174,80.4314,67.3316,62.1558,80.213
+correcao_prior,maior_componente,53.0592,68.0805,80.5923,67.244,61.629,81.1306
+correcao_prior,componente_buracos,53.9536,68.087,80.9352,67.6586,62.2059,81.1675
+correcao_prior,completa,55.9921,69.4171,81.3242,68.9112,64.6216,80.0886
+limiar_global,nenhuma,64.6233,72.6883,80.4511,72.5876,78.0074,71.5975
+limiar_global,maior_componente,65.0186,72.956,80.8654,72.9466,77.7498,72.4463
+limiar_global,componente_buracos,65.1956,72.9862,80.9887,73.0568,78.0199,72.4152
+limiar_global,completa,64.8477,72.3884,80.735,72.6571,79.0902,70.9476
+limiar_estrutura,nenhuma,64.769,72.8866,80.7246,72.7934,79.1307,71.1302
+limiar_estrutura,maior_componente,65.2453,73.1518,81.1135,73.1702,78.8883,71.9615
+limiar_estrutura,componente_buracos,65.3456,73.1891,81.2756,73.2701,79.153,71.925
+limiar_estrutura,completa,64.6743,72.675,81.0712,72.8068,80.2379,70.415

@@ -8,8 +8,9 @@ Correr os scripts a partir de qualquer pasta, por exemplo `python tarefa1/valida
 | `avaliacao.py` | Base comum: 40 pacientes com GT, diástole e sístole, folds por paciente, métricas (DSC, Recall, Precision, AUC), CSV |
 | `file_io.py` | Leitura e escrita de imagens (do docente, não alterar) |
 | `tarefa1/localizacao_coracao.py` | Erro de localização: Hough original vs. movimento + Hough |
-| `tarefa1/ablacao_caracteristicas.py` | Quanto vale cada grupo de características |
+| `tarefa1/ablacao_caracteristicas.py` | Quanto vale cada grupo de características (`--escalas`: cada tipo e cada escala sozinhos) |
 | `tarefa1/validacao_cruzada_rf.py` | Random Forest com validação cruzada (`--antigas` para as características originais) |
+| `tarefa1/ajuste_limiar.py` | Limiar de decisão e morfologia, escolhidos só com previsões OOF do treino |
 | `tarefa2/realimentacao_cv.py` | Realimentação de erros e amostras de fronteira (4 variantes) |
 | `tarefa3/ensembles_cv.py` | RF + ExtraTrees + HistGradientBoosting |
 | `tarefa3/hierarquico_rv_cv.py` | Topologia em cascata: 2.º classificador especialista no RV, com histerese |

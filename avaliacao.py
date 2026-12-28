@@ -95,6 +95,53 @@ def para_volume(vetor, shape):
 
 
 # ------------------------------------------------------------------------------------
+# Limiar de decisão
+# ------------------------------------------------------------------------------------
+
+def decidir(proba, pesos=(1, 1, 1, 1)):
+    """
+    Classe com maior pesos[c] * P(c). Com pesos iguais é o argmax habitual. Baixar o peso de
+    uma estrutura sobe o limiar para a aceitar: contra o fundo, exige P(c)/P(fundo) > 1/peso.
+    """
+    return (proba * np.asarray(pesos, dtype=np.float32)).argmax(axis=1).astype(np.uint8)
+
+
+def _dsc_medio(amostras, pesos):
+    """DSC médio (estruturas e volumes) numa lista de (y, proba)."""
+    valores = []
+    for y, proba in amostras:
+        conta = np.bincount(4 * y.astype(int) + decidir(proba, pesos), minlength=16).reshape(4, 4)
+        soma = conta.sum(axis=0) + conta.sum(axis=1)
+        valores.append((2 * np.diag(conta)[1:] / np.maximum(soma[1:], 1)).mean())
+    return float(np.mean(valores))
+
+
+def escolher_pesos(amostras, por_estrutura=True, grelha=np.geomspace(0.03, 1.5, 18)):
+    """
+    Escolhe os pesos que maximizam o DSC médio em amostras = [(y, proba), ...].
+    Usar SÓ previsões OOF de pacientes de treino, nunca os de teste.
+    por_estrutura=False: um peso comum às três estruturas (um só limiar coração/fundo).
+    por_estrutura=True: a seguir ajusta um peso de cada vez, até deixar de melhorar.
+    """
+    _, w = max((_dsc_medio(amostras, (1, g, g, g)), g) for g in grelha)
+    pesos = [1.0, w, w, w]
+    if por_estrutura:
+        melhor = _dsc_medio(amostras, pesos)
+        for _ in range(4):
+            antes = melhor
+            for c in (1, 2, 3):
+                for g in grelha:
+                    teste = pesos.copy()
+                    teste[c] = g
+                    v = _dsc_medio(amostras, teste)
+                    if v > melhor:
+                        melhor, pesos = v, teste
+            if melhor - antes < 1e-4:
+                break
+    return tuple(float(p) for p in pesos)
+
+
+# ------------------------------------------------------------------------------------
 # Métricas
 # ------------------------------------------------------------------------------------
 

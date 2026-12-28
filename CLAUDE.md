@@ -22,7 +22,8 @@ Sem decimação espacial; pirâmide gaussiana em cascata com sigma fixo; sem wav
 - `avaliacao.py`: base comum (40 pacientes com GT dos 50, duas fases, folds por paciente, métricas, CSV). Usar em todas as tarefas
 - Tarefa 1 revista e avaliada: localização por movimento + Hough, cascata até sigma 8, posição relativa ao coração (`resultados/tarefa1/`)
 - Tarefas 2 e 3: scripts ainda com as características originais, só diástole e `MAX_PACIENTES = 10`; passar para `avaliacao.py`
-- Em falta: ajuste do limiar, tarefas 2 e 3 com a nova base, graph cuts (IV), ROC, slices para anexo
+- Limiar ajustado em `tarefa1/ajuste_limiar.py` (pesos por estrutura escolhidos em OOF; morfologia sem fecho). Reutilizar `avaliacao.escolher_pesos` e `decidir`
+- Em falta: tarefas 2 e 3 com a nova base, graph cuts (IV), ROC, slices para anexo
 - Atenção: em `tarefa3/hierarquico_rv_cv.py`, a grelha de `t_baixo`/`t_alto` é avaliada nos volumes de teste. Escolher limiares por ela é fuga de dados; escolher com o OOF do treino
 
 ## Regras de trabalho

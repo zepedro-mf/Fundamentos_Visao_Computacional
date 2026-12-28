@@ -5,7 +5,9 @@ Os mesmos folds, píxeis de treino e píxeis de teste são usados em todas as co
 só mudam as colunas dadas à Random Forest. Para ser rápido, a RF é mais leve do que a final
 e o DSC é medido em 15% dos píxeis de cada volume, sorteados, sem morfologia. Serve para
 comparar configurações; os números finais vêm de validacao_cruzada_rf.py.
-Saída: resultados/tarefa1/ablacao.csv
+
+    python tarefa1/ablacao_caracteristicas.py            retirar/juntar grupos -> ablacao.csv
+    python tarefa1/ablacao_caracteristicas.py --escalas  cada tipo e cada escala -> tipos_escalas.csv
 """
 import sys
 import time
@@ -84,6 +86,28 @@ def configuracoes(nomes):
     }
 
 
+def configuracoes_tipos_escalas(nomes):
+    """
+    Cada tipo sozinho (intensidade, média local, gradiente, laplaciano) e cada escala sozinha,
+    sem e com as características de posição relativa.
+    """
+    posicao = ["dist", "dx", "dy", "z"]
+    escalas = ["s1", "s2", "s4", "s8"]
+    tipos = ["gauss", "grad", "lap"]
+    grupos = {"intensidade": ["intensidade"]}
+    for t, nome in zip(tipos, ("média local", "gradiente", "laplaciano")):
+        grupos[f"{nome} (4 escalas)"] = [f"{t}_{e}" for e in escalas]
+    for e in escalas:
+        grupos[f"3 tipos, só sigma {e[1:]}"] = [f"{t}_{e}" for t in tipos]
+    grupos["3 tipos, sigma 1-2"] = [f"{t}_{e}" for t in tipos for e in escalas[:2]]
+    grupos["3 tipos, sigma 1-4"] = [f"{t}_{e}" for t in tipos for e in escalas[:3]]
+    grupos["intensidade + 3 tipos, sigma 1-8"] = ["intensidade"] + [f"{t}_{e}" for t in tipos for e in escalas]
+    assert all(f in nomes for g in grupos.values() for f in g)
+    return {**{f"{n} | sem posição": g for n, g in grupos.items()},
+            "só posição relativa": posicao,
+            **{f"{n} | com posição": g + posicao for n, g in grupos.items()}}
+
+
 def avaliar(vols, folds, colunas):
     linhas = []
     for treino, teste in folds:
@@ -97,12 +121,14 @@ def avaliar(vols, folds, colunas):
 
 
 if __name__ == "__main__":
+    por_escalas = "--escalas" in sys.argv
     pacientes = descobrir_pacientes()
     folds = obter_folds(pacientes)
     vols = [v for p in Parallel(n_jobs=-1)(delayed(amostras_paciente)(p) for p in pacientes) for v in p]
     nomes = vols[0]["nomes"]
     resumo = []
-    for nome, feats in configuracoes(nomes).items():
+    escolha = configuracoes_tipos_escalas if por_escalas else configuracoes
+    for nome, feats in escolha(nomes).items():
         t0 = time.time()
         t = avaliar(vols, folds, [nomes.index(f) for f in feats])
         fase = t.groupby("fase").DSC_Media.mean()
@@ -113,4 +139,4 @@ if __name__ == "__main__":
         print(f"{nome:48s} n={len(feats):2d} | RV={r['DSC_RV']:.1f} MYO={r['DSC_MYO']:.1f} "
               f"LV={r['DSC_LV']:.1f} | Média={r['DSC_Media']:.1f} (dia {r['DSC_diastole']:.1f}, "
               f"sis {r['DSC_sistole']:.1f}) [{time.time() - t0:.0f} s]", flush=True)
-    guardar_csv(pd.DataFrame(resumo).round(2), "tarefa1", "ablacao")
+    guardar_csv(pd.DataFrame(resumo).round(2), "tarefa1", "tipos_escalas" if por_escalas else "ablacao")
