@@ -15,12 +15,14 @@ Correr os scripts a partir de qualquer pasta, por exemplo `python tarefa1/valida
 | `tarefa3/ensembles_cv.py` | RF, ExtraTrees e gradient boosting; votação, média, média pesada e stacking |
 | `tarefa3/curvas_roc.py` | Figura ROC do melhor modelo individual e do melhor ensemble |
 | `tarefa3/hierarquico_rv_cv.py` | Topologia em cascata: 2.º classificador especialista no RV, com histerese |
+| `tarefa4/mrf.py` | Energia do MRF e minimização por alpha-expansion (testes em `testar_mrf.py`) |
+| `tarefa4/graph_cuts_cv.py` | Graph cuts sobre o gradient boosting e o stacking |
 | `resultados/tarefaN/` | Resultados gerados pelos scripts (CSV) |
 | `arquivo_exploracao/` | Visualizações e versões antigas (3 pacientes); não usar para resultados |
 | `relatorio/` | Relatório em LaTeX |
 | `reduced_set/`, `mini_ACDC/` | Dados |
 
 O `tarefa3/hierarquico_rv_cv.py` ainda usa as características originais e só a diástole.
-A tarefa 4 (graph cuts) não está feita.
 
 Dependências: `numpy scipy pandas scikit-learn scikit-image opencv-python nibabel matplotlib PyWavelets joblib`
+Opcional: `PyMaxflow` (graph cuts mais rápidos; sem ele usa-se o `scipy`).
