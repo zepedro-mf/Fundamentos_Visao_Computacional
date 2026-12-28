@@ -1,0 +1,19 @@
+caracteristica,importancia
+18. Distância Radial d/R (Hough),0.2489
+17. Prior Canny+Hough,0.2206
+1. Intensidade Original,0.0742
+2. Gaussiana Nível 1,0.0574
+6. Gaussiana Nível 2,0.0535
+14. Desvio Padrão Local (5x5),0.0465
+12. Laplaciano Nível 3,0.0419
+10. Gaussiana Nível 3,0.0409
+13. DoG Nível 3,0.0292
+11. Gradiente Nível 3,0.0289
+16. Hessiana λ2,0.0265
+8. Laplaciano Nível 2,0.0245
+7. Gradiente Nível 2,0.0214
+3. Gradiente Nível 1,0.0213
+15. Hessiana λ1,0.0176
+9. DoG Nível 2,0.0174
+4. Laplaciano Nível 1,0.015
+5. DoG Nível 1,0.0144

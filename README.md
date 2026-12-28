@@ -1,0 +1,24 @@
+# Segmentação cardíaca em RM (ACDC reduzido) - FVC
+
+Correr os scripts a partir de qualquer pasta, por exemplo `python tarefa1/validacao_cruzada_rf.py`.
+
+| Pasta / ficheiro | Conteúdo |
+|---|---|
+| `funcoes.py` | Funções partilhadas: características, localização do coração, balanceamento, morfologia, estágio 2 do RV |
+| `avaliacao.py` | Base comum: 40 pacientes com GT, diástole e sístole, folds por paciente, métricas (DSC, Recall, Precision, AUC), CSV |
+| `file_io.py` | Leitura e escrita de imagens (do docente, não alterar) |
+| `tarefa1/localizacao_coracao.py` | Erro de localização: Hough original vs. movimento + Hough |
+| `tarefa1/ablacao_caracteristicas.py` | Quanto vale cada grupo de características |
+| `tarefa1/validacao_cruzada_rf.py` | Random Forest com validação cruzada (`--antigas` para as características originais) |
+| `tarefa2/realimentacao_cv.py` | Realimentação de erros e amostras de fronteira (4 variantes) |
+| `tarefa3/ensembles_cv.py` | RF + ExtraTrees + HistGradientBoosting |
+| `tarefa3/hierarquico_rv_cv.py` | Topologia em cascata: 2.º classificador especialista no RV, com histerese |
+| `resultados/tarefaN/` | Resultados gerados pelos scripts (CSV) |
+| `arquivo_exploracao/` | Visualizações e versões antigas (3 pacientes); não usar para resultados |
+| `relatorio/` | Relatório em LaTeX |
+| `reduced_set/`, `mini_ACDC/` | Dados |
+
+As tarefas 2 e 3 ainda usam as características originais e só a diástole. Falta passá-las para
+`avaliacao.py` e para as características revistas da tarefa 1. A tarefa 4 (graph cuts) não está feita.
+
+Dependências: `numpy scipy pandas scikit-learn scikit-image opencv-python nibabel matplotlib PyWavelets joblib`

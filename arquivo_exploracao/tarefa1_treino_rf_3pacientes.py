@@ -1,3 +1,7 @@
+import os, sys
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, RAIZ)
+os.chdir(RAIZ)  # os caminhos dos dados são relativos à raiz do projeto
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap

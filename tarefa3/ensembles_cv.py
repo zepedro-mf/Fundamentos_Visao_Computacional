@@ -1,3 +1,7 @@
+import os, sys
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, RAIZ)
+os.chdir(RAIZ)  # os caminhos dos dados são relativos à raiz do projeto
 import re
 import time
 from pathlib import Path
@@ -47,7 +51,7 @@ PROPORCAO_FUNDO  = 2.0
 USAR_ERROS_OOF   = True     # Melhor configuração da Tarefa II
 MAX_FRAC_ERROS   = 0.25
 
-PASTA_SAIDA      = Path("resultados_tarefa3")
+PASTA_SAIDA      = Path("resultados/tarefa3")
 CLASSES          = [0, 1, 2, 3]
 NOMES_CLASSES    = {1: "RV", 2: "MYO", 3: "LV"}
 
@@ -293,7 +297,7 @@ for fold_idx, (idx_tr, idx_te) in enumerate(kf_ext.split(volumes)):
 
         # Guardar figura comparativa do 1.º paciente do fold
         if t_i == 0:
-            PASTA_SAIDA.mkdir(exist_ok=True)
+            PASTA_SAIDA.mkdir(parents=True, exist_ok=True)
             s = Z // 2
             cmap_c = ListedColormap(["blue", "green", "red"])
             fig, axes = plt.subplots(1, 5, figsize=(24, 5))
@@ -347,7 +351,7 @@ for nome_m in nomes_modelos:
         melhor_ind = nome_m
 
 # Guardar curvas ROC comparando o melhor modelo individual vs. Ens_Prob
-PASTA_SAIDA.mkdir(exist_ok=True)
+PASTA_SAIDA.mkdir(parents=True, exist_ok=True)
 y_all = np.concatenate(roc_y_true)
 fig, axes = plt.subplots(1, 3, figsize=(16, 5))
 

@@ -1,0 +1,17 @@
+configuracao,n_caracteristicas,DSC_RV,DSC_MYO,DSC_LV,DSC_Media,DSC_diastole,DSC_sistole
+A0 atuais (18),18,26.45,36.58,55.65,39.56,47.37,31.76
+A1 atuais sem DoG nem prior,14,27.39,37.91,56.14,40.48,48.57,32.39
+B0 só aparência nova,16,13.78,25.38,25.59,21.59,24.85,18.32
+B1 aparência nova + d/R do Hough antigo,17,31.62,40.35,57.77,43.25,51.53,34.97
+B2 aparência nova + distância ao novo centro,17,42.43,63.69,76.29,60.8,66.43,55.18
+"B3 B2 + dx, dy",19,52.06,64.2,76.22,64.16,70.03,58.29
+B4 B3 + z (todas as novas),20,59.21,65.57,76.91,67.23,73.49,60.97
+C1 todas sem intensidade,19,59.38,65.75,77.19,67.44,73.7,61.18
+C2 todas sem gradientes,16,58.18,65.32,74.8,66.1,72.55,59.64
+C3 todas sem laplacianos,16,58.28,65.42,76.26,66.65,72.9,60.41
+C4 todas sem desvio padrão local,19,58.69,65.25,77.02,66.99,73.23,60.75
+C5 todas sem hessiana,18,59.02,65.44,76.84,67.1,73.38,60.82
+C6 todas sem distância,19,58.59,64.49,75.36,66.14,72.32,59.97
+"C7 todas sem dx, dy",18,51.61,65.53,77.35,64.83,70.85,58.81
+C8 todas sem escala sigma 8,17,57.85,65.24,75.68,66.26,72.49,60.02
+"D1 posição absoluta (x, y) em vez da relativa",19,51.41,54.73,66.0,57.38,63.66,51.11

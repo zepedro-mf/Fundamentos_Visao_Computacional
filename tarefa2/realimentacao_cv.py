@@ -1,3 +1,7 @@
+import os, sys
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, RAIZ)
+os.chdir(RAIZ)  # os caminhos dos dados são relativos à raiz do projeto
 import re
 import time
 from pathlib import Path
@@ -42,7 +46,7 @@ USAR_HESSIANA     = True
 PROPORCAO_FUNDO   = 2.0
 MAX_FRAC_ERROS    = 0.25     # Fração controlada de erros OOF face ao nº de píxeis de coração
 MAX_FRAC_FRONT    = 0.40     # Fração controlada de fronteiras face ao nº de píxeis de coração
-PASTA_SAIDA       = Path("resultados_tarefa2")
+PASTA_SAIDA       = Path("resultados/tarefa2")
 
 VARIANTES = [
     ("1. Base (sem realim.)",       False, False),
@@ -244,7 +248,7 @@ for fold_idx, (idx_tr, idx_te) in enumerate(kf_ext.split(volumes)):
         print(f"  {nome_var:27s} | DSC Med fold={np.mean(fold_dscs):5.2f}%")
 
     # Guardar figura comparativa (Base vs. Só Erros OOF) do 1.º paciente do fold
-    PASTA_SAIDA.mkdir(exist_ok=True)
+    PASTA_SAIDA.mkdir(parents=True, exist_ok=True)
     vt0 = vols_te[0]
     s = vt0["shape"][2] // 2
     cmap_c = ListedColormap(["blue", "green", "red"])

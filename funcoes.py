@@ -837,3 +837,160 @@ def avaliar_grelha_histerese(p_rv, vol_estagio1, gt, dist_max,
             linhas.append(dict(config="histerese", t_baixo=tb, t_alto=ta,
                                **_metricas_rv(rv, rv_gt)))
     return linhas
+
+# ------------------------------------------------------------------------------------
+# Tarefa I (versão revista): normalização robusta, localização do coração e
+# características multiescala com posição relativa ao coração
+# ------------------------------------------------------------------------------------
+
+def normalizar_volume_percentis(volume, p_baixo=1, p_alto=99):
+    """
+    Ajuste automático de contraste modificado: estica [percentil p_baixo, percentil p_alto]
+    para [0, 255] e satura as caudas. Ao contrário do min-max, poucos píxeis muito
+    brilhantes (gordura, artefactos) não comprimem a gama do coração.
+    """
+    v_baixo, v_alto = np.percentile(volume, (p_baixo, p_alto))
+    if v_alto <= v_baixo:
+        return np.zeros_like(volume, dtype=np.float32)
+    norm = (volume - v_baixo) / (v_alto - v_baixo)
+    return (np.clip(norm, 0.0, 1.0) * 255.0).astype(np.float32)
+
+
+def _fatias_centrais(num_fatias):
+    """Descarta ~20% das fatias em cada extremo (base e ápice), onde o LV é pouco circular."""
+    k = max(1, num_fatias // 5)
+    return slice(k, num_fatias - k)
+
+
+def centro_movimento(mri_a, mri_b, espacamento_mm, sigma_mm=2.0, janela_mm=40.0, margem=0.15):
+    """
+    Estimativa grosseira do centro do coração a partir do movimento entre as duas fases:
+    |fase A - fase B| é alta no coração (contrai) e baixa no resto (parado).
+    1. Média de |A - B| nas fatias centrais, suavizada.
+    2. Ponto de partida: zona com mais movimento à escala do coração, longe das margens.
+    3. Centroide do movimento com janela gaussiana, repetido até estabilizar.
+    Não usa o ground truth. Devolve (cy, cx) em píxeis.
+    """
+    H, W, S = mri_a.shape
+    dif = np.abs(mri_a - mri_b)[:, :, _fatias_centrais(S)].mean(axis=2)
+    dif = ndimage.gaussian_filter(dif, sigma_mm / espacamento_mm)
+    dif = np.maximum(dif - np.median(dif), 0)
+
+    my, mx = int(H * margem), int(W * margem)
+    interior = np.zeros_like(dif)
+    interior[my:H - my, mx:W - mx] = dif[my:H - my, mx:W - mx]
+    escala = ndimage.gaussian_filter(interior, janela_mm / 2 / espacamento_mm)
+    cy, cx = np.unravel_index(np.argmax(escala), escala.shape)
+
+    yy, xx = np.mgrid[:H, :W]
+    for _ in range(20):
+        d2_mm = ((yy - cy) ** 2 + (xx - cx) ** 2) * espacamento_mm ** 2
+        peso = dif * np.exp(-d2_mm / (2 * janela_mm ** 2))
+        total = peso.sum()
+        if total == 0:
+            break
+        novo_cy, novo_cx = (peso * yy).sum() / total, (peso * xx).sum() / total
+        parado = np.hypot(novo_cy - cy, novo_cx - cx) < 0.1
+        cy, cx = novo_cy, novo_cx
+        if parado:
+            break
+    return float(cy), float(cx)
+
+
+def localizar_coracao(mri_a, mri_b, espacamento_mm, raio_min_mm=14, raio_max_mm=36,
+                      sigma_prior_mm=25.0):
+    """
+    Localiza o centro do LV com as duas fases (normalizadas para [0, 255]):
+    1. O movimento entre fases dá a zona do coração (centro_movimento).
+    2. Canny + Hough circular, com raios em mm, somado nas fatias centrais das duas fases.
+    3. Votos ponderados pela proximidade ao centro do movimento, o que elimina círculos na
+       gordura, coluna ou fígado, e pelo contraste sangue (interior claro) / miocárdio (anel escuro).
+    Não usa o ground truth. Devolve (cy, cx, raio) em píxeis.
+    """
+    H, W, S = mri_a.shape
+    centrais = _fatias_centrais(S)
+    my, mx = centro_movimento(mri_a, mri_b, espacamento_mm)
+
+    raios = np.unique(np.round(np.arange(raio_min_mm, raio_max_mm + 1, 2) / espacamento_mm).astype(int))
+    votos = np.zeros((len(raios), H, W))
+    for vol in (mri_a, mri_b):
+        for z in range(S)[centrais]:
+            votos += hough_circle(detetar_bordas_canny(vol[:, :, z]), raios)
+    votos = ndimage.gaussian_filter(votos, (0, 2 / espacamento_mm, 2 / espacamento_mm))
+
+    yy, xx = np.mgrid[:H, :W]
+    d2_mm = ((yy - my) ** 2 + (xx - mx) ** 2) * espacamento_mm ** 2
+    votos *= np.exp(-d2_mm / (2 * sigma_prior_mm ** 2))
+
+    media = (mri_a[:, :, centrais].mean(axis=2) + mri_b[:, :, centrais].mean(axis=2)) / 2 / 255.0
+    melhor, resultado = -1.0, (my, mx, float(raios[len(raios) // 2]))
+    for i, r in enumerate(raios):
+        ky, kx = np.mgrid[-2 * r:2 * r + 1, -2 * r:2 * r + 1]
+        d = np.hypot(ky, kx)
+        dentro = (d <= 0.75 * r).astype(np.float64)
+        anel = ((d >= r) & (d <= 1.35 * r)).astype(np.float64)
+        nucleo = dentro / dentro.sum() - anel / anel.sum()
+        contraste = np.maximum(0, cv2.filter2D(media.astype(np.float64), -1, nucleo))
+        pontuacao = votos[i] * (0.1 + contraste)
+        if pontuacao.max() > melhor:
+            melhor = pontuacao.max()
+            cy, cx = np.unravel_index(np.argmax(pontuacao), pontuacao.shape)
+            resultado = (float(cy), float(cx), float(r))
+    return resultado
+
+
+def extrair_caracteristicas_multiescala(mri_norm, centro=None, espacamento_mm=1.0,
+                                        iteracoes=(1, 4, 16, 64), sigma_fixo=1.0,
+                                        usar_local_std=True, usar_hessiana=True,
+                                        usar_distancia=True, usar_dx_dy=True, usar_z=True):
+    """
+    Características por píxel de um volume, sem decimação.
+    - Cascata gaussiana de sigma fixo: n passagens equivalem a sigma = sigma_fixo * sqrt(n).
+      Guardar após 1, 4, 16 e 64 passagens dá sigma 1, 2, 4 e 8 px (duplica em cada nível).
+      Em cada nível: média local gaussiana, magnitude do gradiente e laplaciano.
+    - Desvio padrão local 5x5 e valores próprios da hessiana (sigma 2).
+    - Posição relativa ao centro detetado (cy, cx): distância e deslocamentos dx, dy em mm.
+      Não muda se o coração aparecer noutro sítio da imagem.
+    - Posição relativa da fatia no volume (0 = primeira, 1 = última).
+    Píxeis ordenados fatia a fatia, como em extrair_caracteristicas_volume.
+    Devolve (X, nomes).
+    """
+    H, W, S = mri_norm.shape
+    usar_posicao = centro is not None and (usar_distancia or usar_dx_dy)
+    if usar_posicao:
+        yy, xx = np.mgrid[:H, :W].astype(np.float32)
+        dy = (yy - centro[0]) * espacamento_mm
+        dx = (xx - centro[1]) * espacamento_mm
+
+    blocos, nomes = [], []
+    for z in range(S):
+        fatia = mri_norm[:, :, z].astype(np.float32)
+        feats = {"intensidade": fatia}
+
+        suave = fatia
+        for n in range(1, max(iteracoes) + 1):
+            suave = ndimage.gaussian_filter(suave, sigma=sigma_fixo)
+            if n in iteracoes:
+                s = f"s{sigma_fixo * np.sqrt(n):g}"
+                feats[f"gauss_{s}"] = suave
+                feats[f"grad_{s}"] = np.hypot(ndimage.sobel(suave, axis=0), ndimage.sobel(suave, axis=1))
+                feats[f"lap_{s}"] = ndimage.laplace(suave)
+
+        if usar_local_std:
+            media = ndimage.uniform_filter(fatia, size=5)
+            media_quad = ndimage.uniform_filter(fatia ** 2, size=5)
+            feats["std_local"] = np.sqrt(np.maximum(0.0, media_quad - media ** 2))
+        if usar_hessiana:
+            H_el = hessian_matrix(fatia, sigma=2.0, order="rc", use_gaussian_derivatives=False)
+            feats["hess_l1"], feats["hess_l2"] = hessian_matrix_eigvals(H_el)
+        if usar_posicao and usar_distancia:
+            feats["dist"] = np.hypot(dy, dx)
+        if usar_posicao and usar_dx_dy:
+            feats["dx"], feats["dy"] = dx, dy
+        if usar_z:
+            feats["z"] = np.full((H, W), z / max(S - 1, 1), dtype=np.float32)
+
+        nomes = list(feats)
+        blocos.append(np.column_stack([f.ravel() for f in feats.values()]).astype(np.float32))
+
+    return np.vstack(blocos), nomes

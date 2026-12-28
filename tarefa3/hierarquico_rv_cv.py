@@ -1,3 +1,7 @@
+import os, sys
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, RAIZ)
+os.chdir(RAIZ)  # os caminhos dos dados são relativos à raiz do projeto
 import re
 import time
 from pathlib import Path
@@ -61,7 +65,7 @@ POR_FATIA         = False
 GRELHA_T_BAIXOS   = (0.25, 0.35, 0.45, 0.55)
 GRELHA_T_ALTOS    = (0.50, 0.65, 0.80, 0.90)
 
-PASTA_PLOTS       = Path("resultados_cv_50")
+PASTA_PLOTS       = Path("resultados/tarefa3/hierarquico")
 MAX_PLOTS_FOLD    = 1      # Guarda 1 imagem PNG por fold (0 para desativar)
 
 

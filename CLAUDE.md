@@ -17,13 +17,13 @@ A colega é a Pessoa B (LIEM I: wavelets SWT e SVM, branch `feature/liem-wavelet
 ## Indicações do docente
 Sem decimação espacial; pirâmide gaussiana em cascata com sigma fixo; sem wavelets em FVC; sem posição absoluta (x, y) como feature.
 
-## Estado do código (commit 72a0808, 25/12/2026; lido, não executado)
-- `funcoes.py`: características, balanceamento, morfologia, estágio 2 do RV, histerese
-- `hierarquico_rv_cv_50.py`: o mais atual; `reduced_set` (50 pacientes), CV externa por paciente e OOF interno; está com `MAX_PACIENTES = 10` (teste rápido)
-- `tarefa1_*` e `tarefa2_*`: ainda só com os 3 pacientes de `mini_ACDC`
-- Ensemble RF+SVM: só exploratório (`arquivo_exploracao/`)
-- Em falta: ensembles avaliados (III), graph cuts (IV), ROC/AUC, ajuste do limiar, slices para anexo
-- Atenção: a grelha de `t_baixo`/`t_alto` é avaliada nos volumes de teste. Escolher limiares por ela é fuga de dados; escolher com o OOF do treino
+## Estado do código (28/12/2026)
+- Mapa das pastas no `README.md`: `tarefa1/`, `tarefa2/`, `tarefa3/`, `resultados/tarefaN/`; versões antigas em `arquivo_exploracao/`
+- `avaliacao.py`: base comum (40 pacientes com GT dos 50, duas fases, folds por paciente, métricas, CSV). Usar em todas as tarefas
+- Tarefa 1 revista e avaliada: localização por movimento + Hough, cascata até sigma 8, posição relativa ao coração (`resultados/tarefa1/`)
+- Tarefas 2 e 3: scripts ainda com as características originais, só diástole e `MAX_PACIENTES = 10`; passar para `avaliacao.py`
+- Em falta: ajuste do limiar, tarefas 2 e 3 com a nova base, graph cuts (IV), ROC, slices para anexo
+- Atenção: em `tarefa3/hierarquico_rv_cv.py`, a grelha de `t_baixo`/`t_alto` é avaliada nos volumes de teste. Escolher limiares por ela é fuga de dados; escolher com o OOF do treino
 
 ## Regras de trabalho
 - Ler o código existente antes de propor alterações; uma tarefa de cada vez
