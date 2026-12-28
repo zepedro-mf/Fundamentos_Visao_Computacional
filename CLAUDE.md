@@ -25,7 +25,8 @@ Sem decimação espacial; pirâmide gaussiana em cascata com sigma fixo; sem wav
 - Tarefa 3 avaliada (`resultados/tarefa3/`): melhor individual HGB 74,5%, melhor ensemble stacking 76,1% de DSC médio. Falta só passar `hierarquico_rv_cv.py` para a nova base (opcional)
 - Tarefa 4 avaliada (`resultados/tarefa4/`): Potts é a melhor variante; stacking + Potts dá 77,4% de DSC médio, o melhor sistema
 - Limiar ajustado em `tarefa1/ajuste_limiar.py` (pesos por estrutura escolhidos em OOF; morfologia sem fecho). Reutilizar `avaliacao.escolher_pesos` e `decidir`
-- Em falta: piores e melhores slices para anexo, relatório
+- Figuras das melhores e piores fatias em `resultados/tarefa4/`; o ponto fraco é o ápex, sobretudo o RV (`dsc_fatias.csv`)
+- Em falta: relatório
 - Atenção: em `tarefa3/hierarquico_rv_cv.py`, a grelha de `t_baixo`/`t_alto` é avaliada nos volumes de teste. Escolher limiares por ela é fuga de dados; escolher com o OOF do treino
 
 ## Regras de trabalho

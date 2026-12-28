@@ -111,10 +111,11 @@ def testar_paciente(pac, modelos, combinacoes, limiares, lambdas):
     return linhas, fatias
 
 
-def preparar_fold(par, dados, por_id, ids, i):
+def preparar_fold(par, dados, por_id, ids, i, com_caixas=True):
     """
     Repete a tarefa III só com os pacientes de treino: erros, previsões OOF, combinações e
-    limiares. Devolve também as caixas OOF completas, para escolher lambda.
+    limiares. Devolve também as caixas OOF completas, para escolher lambda (com_caixas=False
+    dispensa-as, se lambda já estiver escolhido).
     """
     oof = prever_oof(dados, ids, "base", None, 100 + i, completa=True)
     w_base = pesos_de(dados, ids, oof)
@@ -132,6 +133,8 @@ def preparar_fold(par, dados, por_id, ids, i):
             Xr = v["reserva"][0]
             for m in MODELOS:
                 proba[v["id"]][m] = modelos[m].predict_proba(Xr[: len(Xr) // 2]).astype(np.float32)
+        if not com_caixas:
+            continue
         for m in ("RF", "ET"):
             modelos[m].set_params(n_jobs=1)
         caixas += [c for r in par(delayed(prever_caixas)(por_id[p], modelos) for p in ids[val]) for c in r]

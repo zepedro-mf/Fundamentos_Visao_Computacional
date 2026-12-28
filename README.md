@@ -17,6 +17,8 @@ Correr os scripts a partir de qualquer pasta, por exemplo `python tarefa1/valida
 | `tarefa3/hierarquico_rv_cv.py` | Topologia em cascata: 2.º classificador especialista no RV, com histerese |
 | `tarefa4/mrf.py` | Energia do MRF e minimização por alpha-expansion (testes em `testar_mrf.py`) |
 | `tarefa4/graph_cuts_cv.py` | Graph cuts sobre o gradient boosting e o stacking |
+| `tarefa4/guardar_segmentacoes.py` | Guarda as segmentações de teste do melhor sistema |
+| `tarefa4/figuras_fatias.py` | Figuras das melhores e piores fatias; DSC da base ao ápex |
 | `resultados/tarefaN/` | Resultados gerados pelos scripts (CSV) |
 | `arquivo_exploracao/` | Visualizações e versões antigas (3 pacientes); não usar para resultados |
 | `relatorio/` | Relatório em LaTeX |
