@@ -24,6 +24,8 @@ Correr os scripts a partir de qualquer pasta, por exemplo `python tarefa1/valida
 | `resultados/tarefaN/` | Resultados gerados pelos scripts (CSV) |
 | `arquivo_exploracao/` | Visualizações e versões antigas (3 pacientes); não usar para resultados |
 | `relatorio/` | Relatório em LaTeX (`main.tex`) e PDF compilado; `gerar_figuras.py` cria as figuras e as tabelas do anexo |
+| `estudo_teorico/` | Estudo teórico em LaTeX (métodos clássicos); `limiarizacao_otsu.py` mede o Otsu no LV |
+| `GUIA_DEFESA.md` | Explicação de cada script e função, e perguntas prováveis na defesa |
 | `reduced_set/`, `mini_ACDC/` | Dados |
 
 O `tarefa3/hierarquico_rv_cv.py` ainda usa as características originais e só a diástole.

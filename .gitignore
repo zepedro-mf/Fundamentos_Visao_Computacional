@@ -24,3 +24,8 @@ relatorio/*.bbl
 relatorio/*.blg
 relatorio/*.log
 relatorio/*.out
+estudo_teorico/*.aux
+estudo_teorico/*.bbl
+estudo_teorico/*.blg
+estudo_teorico/*.log
+estudo_teorico/*.out

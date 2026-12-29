@@ -1,0 +1,290 @@
+% Compilar: pdflatex -> bibtex -> pdflatex -> pdflatex (no Overleaf basta "Recompile")
+\documentclass[12pt,a4paper]{article}
+
+% ---------- Língua e codificação ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[portuguese]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% ---------- Página ----------
+\usepackage[left=2.3cm,right=2.5cm,top=3cm,bottom=2.5cm,bindingoffset=0.5cm]{geometry}
+\usepackage{fancyhdr}
+\usepackage{indentfirst}
+
+% ---------- Figuras, tabelas e matemática ----------
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage[table]{xcolor}
+\usepackage{amsmath}
+
+% ---------- Código (não precisa de -shell-escape) ----------
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize, breaklines=true, frame=single,
+        language=Python, keywordstyle=\color{blue!70!black},
+        commentstyle=\color{gray},
+        literate={á}{{\'a}}1 {à}{{\`a}}1 {ã}{{\~a}}1 {â}{{\^a}}1 {é}{{\'e}}1
+                 {ê}{{\^e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {õ}{{\~o}}1 {ô}{{\^o}}1
+                 {ú}{{\'u}}1 {ç}{{\c{c}}}1}
+
+% ---------- Referências e ligações ----------
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+% ---------- Dados do trabalho ----------
+\newcommand{\titulo}{Métodos Clássicos de Segmentação do Coração em Ressonância Magnética}
+\newcommand{\curso}{Mestrado em Eletrónica Médica}
+\newcommand{\uc}{Fundamentos de Visão Computacional}
+
+% Mostra o logótipo se existir; senão, o documento compila na mesma
+\newcommand{\logo}[2]{\IfFileExists{#2}{\includegraphics[scale=#1]{#2}}{}}
+
+% ---------- Cabeçalho e rodapé ----------
+\pagestyle{fancy}
+\fancyhf{}
+\setlength{\headheight}{40pt}
+\lhead{\logo{0.3}{../relatorio/Fotos template/EEUMLOGO.png}}
+\rhead{\footnotesize \curso\\ \uc}
+\cfoot{-- \thepage\ --}
+
+\begin{document}
+
+% ====================== CAPA ======================
+\begin{titlepage}
+  \centering
+  \logo{0.4}{../relatorio/Fotos template/EEUMLOGO-A.png}\par
+  \vspace{1.5cm}
+  \rule{\linewidth}{0.2mm}\\[0.4cm]
+  {\LARGE\bfseries Estudo Teórico}\\[0.2cm]
+  \rule{\linewidth}{0.2mm}\\[1cm]
+  {\Large\bfseries \titulo}\\[1cm]
+  {\large \uc}\\[0.3cm]
+  {\large \curso}\par
+  \vfill
+  \begin{flushleft}
+    \textbf{Grupo [FALTA: número]:}\\{} [FALTA: número e nome]\\{} [FALTA: número e nome]
+  \end{flushleft}
+  \begin{flushright}
+    \textbf{Docentes:}\\ {}[FALTA: docentes]
+  \end{flushright}
+  \vspace{0.6cm}
+  {\bfseries Braga, [FALTA: dia] de janeiro de 2027}
+\end{titlepage}
+
+% Sem índice: o enunciado não o permite. Máximo 12 páginas.
+\setcounter{page}{1}
+
+\section{Introdução}
+
+A ressonância magnética cardíaca mostra o coração em vários cortes e em várias fases do batimento. Para medir o volume dos ventrículos ou a espessura da parede é preciso delimitar três estruturas: o ventrículo direito (RV), o miocárdio (MYO) e o ventrículo esquerdo (LV). Os volumes são medidos sobretudo em duas fases, a diástole, com o coração cheio, e a sístole, com o coração contraído.
+
+Este estudo revê os métodos clássicos usados nesta segmentação, sem redes neuronais profundas. Segue a ideia central da revisão de Petitjean e Dacher \cite{petitjean2011}, que analisa 70 trabalhos publicados entre 1993 e 2010 e os organiza pela quantidade de informação externa que cada método precisa para restringir a segmentação. O texto avança por essa ordem: métodos que usam só a imagem, contornos deformáveis, classificação de píxeis, campos aleatórios de Markov com cortes em grafos, e por fim modelos de forma e atlas. No fim, situa-se nesta organização o método desenvolvido no projeto de Fundamentos de Visão Computacional.
+
+As vantagens e limitações indicadas para cada família resultam do modo como os métodos funcionam. Os valores numéricos são os publicados pelos autores citados, exceto quando se indica que foram medidos neste trabalho.
+
+\section{O Problema}
+
+Nas imagens de eixo curto, o LV aparece como um círculo claro (sangue) rodeado por um anel escuro (miocárdio). O RV é uma região clara encostada a um dos lados desse anel. Há quatro dificuldades principais:
+\begin{itemize}
+  \item \textbf{Contraste desigual.} A fronteira entre o sangue e o miocárdio é nítida, mas a fronteira exterior do miocárdio confunde-se com os tecidos vizinhos. Entre o LV e o RV, a intensidade é praticamente a mesma: só a posição os distingue.
+  \item \textbf{Músculos papilares e trabéculas.} São estruturas escuras dentro da cavidade, que nas segmentações de referência usadas neste projeto fazem parte do LV. Um método baseado só na intensidade exclui-as.
+  \item \textbf{Forma variável.} O LV é quase circular, mas o RV tem forma de meia-lua, parede fina e grande variação entre a base e o ápex.
+  \item \textbf{Outros órgãos.} A gordura, o fígado e o estômago têm intensidades semelhantes às do coração.
+\end{itemize}
+
+\section{Localização do Coração}
+
+Quase todos os métodos precisam de saber primeiro onde está o coração. Na ausência de um utilizador que o indique, há duas pistas clássicas, que se podem combinar.
+
+A primeira é o \textbf{movimento}. O coração contrai-se e o resto da imagem fica quase parado. Lin \emph{et al.} \cite{lin2006} aplicam uma análise de Fourier ao longo do tempo para encontrar as zonas que variam com o batimento, seguida de uma deteção simples de contornos, e validaram o método em 330 pacientes. Pednekar \emph{et al.} \cite{pednekar2006} também partem de um mapa de movimento. Grinias e Tziritas \cite{grinias2018} começam por extrair a região do coração a partir da variação temporal.
+
+A segunda é a \textbf{forma}. Como o LV é quase circular, pode ser procurado com a transformada de Hough \cite{duda1972}. Aplica-se primeiro um detetor de contornos, por exemplo o de Canny \cite{canny1986}, que suaviza a imagem, calcula o gradiente, mantém só os máximos na direção do gradiente e liga os contornos fracos aos fortes por histerese. Cada píxel de contorno vota depois nos centros e raios dos círculos a que pode pertencer, e os picos da votação dão os círculos mais prováveis. A votação tolera contornos incompletos, mas aceita qualquer estrutura redonda, dentro ou fora do coração. Daí a vantagem de a combinar com o movimento.
+
+\section{Métodos Baseados Só na Imagem}
+
+\subsection{Limiarização, regiões e morfologia}
+
+O sangue é mais claro do que o miocárdio, pelo que a abordagem mais direta é escolher um limiar. O método de Otsu \cite{otsu1979} escolhe-o automaticamente, de modo a separar o melhor possível as duas classes do histograma. Seguem-se normalmente operações de morfologia: separar os componentes ligados, escolher o que corresponde ao LV e preencher os buracos.
+
+Lynch \emph{et al.} \cite{lynch2006} usam uma variante com várias classes. Suavizam a imagem com um filtro de difusão, agrupam os píxeis por \emph{clustering} e identificam a cavidade do LV entre as regiões obtidas. O RV é a cavidade mais próxima, e a distância entre as duas dá uma estimativa da espessura do miocárdio. Cocosco \emph{et al.} \cite{cocosco2008} segmentam os dois ventrículos com a informação do espaço e do tempo e com poucas hipóteses sobre a anatomia, e encontraram boa concordância com a quantificação manual em 19 exames.
+
+Para medir até onde chegam estes métodos nos dados do projeto, aplicou-se uma limiarização de Otsu aos 40 pacientes com segmentação de referência, em diástole e em sístole. Em cada fatia, calculou-se o limiar numa janela de 60~mm à volta do centro do coração, escolheu-se o componente ligado mais próximo do centro e preencheram-se os buracos. Os parâmetros foram fixados antes de ver os resultados.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figuras/metodos_basicos.pdf}
+  \caption{Métodos básicos numa fatia do \texttt{patient021}, em diástole. À direita, o contorno obtido por Otsu (azul) deixa de fora os músculos papilares, que a referência (verde, tracejado) inclui.}
+  \label{fig:basicos}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Segmentação do LV por limiarização de Otsu, sem treino, e pelo sistema final do projeto (\%, medido neste trabalho nos mesmos 80 volumes).}
+  \label{tab:otsu}
+  \begin{tabular}{lcccc}
+    \toprule
+    & \multicolumn{3}{c}{DSC médio} & Volumes com \\
+    Método & Diástole & Sístole & Total & DSC $<$ 50\% \\
+    \midrule
+    Otsu e componentes ligados & 85,5 & 65,5 & 75,5 & 12 \\
+    Sistema do projeto & 90,4 & 77,9 & 84,2 & 7 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Em diástole, um método tão simples chega a 85,5\% (Tabela~\ref{tab:otsu}). Em sístole desce para 65,5\%, e os 12 volumes com DSC inferior a 50\% são todos desta fase, em que a cavidade é pequena. A Figura~\ref{fig:basicos} mostra duas limitações. Os músculos papilares ficam fora do LV, porque são escuros. A mesma máscara inclui também o RV e outros tecidos claros, e nada na intensidade permite distingui-los. O miocárdio é ainda mais difícil, porque não tem uma gama de intensidades própria.
+
+\subsection{Contornos e programação dinâmica}
+
+Outra opção é procurar diretamente a fronteira. Em coordenadas polares, com origem no centro do LV, o contorno do ventrículo passa a ser uma linha que atravessa a imagem de um lado ao outro. A programação dinâmica encontra o caminho de menor custo, em que o custo é baixo onde o gradiente é forte e aumenta quando o contorno dá saltos entre colunas vizinhas. O resultado é o ótimo global para o custo definido, e não depende de um contorno inicial, apenas do centro. É o mesmo princípio usado na deteção do contorno da mama em mamografia.
+
+Pednekar \emph{et al.} \cite{pednekar2006} aplicam-no ao miocárdio: depois de localizar o LV, calculam um mapa de afinidade difusa a partir das intensidades e extraem os contornos por programação dinâmica. A limitação é a forma: o contorno tem de cruzar cada raio uma única vez, o que se adapta ao LV, mas pior à meia-lua do RV.
+
+\section{Contornos Deformáveis}
+
+Os contornos ativos, ou \emph{snakes} \cite{kass1988}, partem de uma curva inicial $v(s)$ que se move até minimizar uma energia
+\begin{equation}
+  E=\int_0^1 E_{\mathrm{int}}\big(v(s)\big)+E_{\mathrm{img}}\big(v(s)\big)\,ds .
+\end{equation}
+O termo interno $E_{\mathrm{int}}$ penaliza curvas esticadas ou muito dobradas, e o termo de imagem $E_{\mathrm{img}}$ atrai a curva para os contornos. A segmentação fica suave e fechada, ao contrário da que resulta de um detetor de contornos. Em contrapartida, o mínimo encontrado é local: se a curva começar longe, pode ficar presa num músculo papilar ou na gordura.
+
+Nos métodos de \emph{level sets}, a curva é representada de forma implícita, como o nível zero de uma função definida em toda a imagem, e pode dividir-se ou juntar-se sem tratamento especial. Paragios \cite{paragios2003} usa esta representação para segmentar e seguir o LV, com um termo que mantém a forma global coerente e outro que permite deformações locais. Queirós \emph{et al.} \cite{queiros2014} propõem um método automático em 3D mais tempo: inicializam o LV numa fatia média, propagam a inicialização às restantes, segmentam em 3D a diástole e seguem o movimento com fluxo ótico restringido pela anatomia. Foi validado em 45 exames da competição MICCAI de 2009. Os dois exemplos mostram a mesma tendência: a qualidade depende da inicialização e de acrescentar conhecimento sobre a forma ou o movimento.
+
+\section{Classificação de Píxeis}
+
+Em vez de procurar uma fronteira, estes métodos decidem a classe de cada píxel a partir de um conjunto de características, com regras aprendidas em imagens já segmentadas.
+
+\subsection{Características}
+
+As características mais comuns descrevem a intensidade e a sua variação à volta do píxel: média local, gradiente, laplaciano e textura, em várias escalas. As escalas pequenas captam contornos finos, e as grandes descrevem o contexto. Quando se classifica cada píxel, convém não reduzir a imagem entre escalas, para que cada píxel tenha todos os valores na sua posição exata.
+
+A aparência local não distingue o LV do RV nem o coração de outros órgãos, pelo que é preciso também informação de posição. Margeta \emph{et al.} \cite{margeta2011} salientam que usar as coordenadas só se justifica depois de alinhar as imagens com uma posição de referência. Sem esse passo, o classificador aprenderia o enquadramento da imagem e não a anatomia.
+
+\subsection{Classificadores}
+
+Uma \textbf{árvore de decisão} divide os dados com perguntas sucessivas sobre as características, escolhidas para reduzir a mistura de classes. É fácil de interpretar, mas uma árvore profunda ajusta-se ao ruído do treino. As combinações de árvores corrigem este problema de duas maneiras.
+
+A primeira é fazer a média de árvores independentes, o que reduz a variância. No \textbf{Random Forest} \cite{breiman2001}, cada árvore é treinada com uma amostra sorteada com reposição, e cada divisão só considera algumas características, também sorteadas. As \textbf{árvores extremamente aleatórias} \cite{geurts2006} sorteiam ainda o ponto de corte de cada característica, o que as torna mais diferentes entre si. A segunda é o \textbf{gradient boosting} \cite{friedman2001}: as árvores são pequenas e construídas em sequência, e cada uma corrige o erro que resta das anteriores, o que reduz o viés.
+
+As \textbf{máquinas de vetores de suporte} (SVM) procuram a fronteira com maior margem entre as classes e, com funções de \emph{kernel}, admitem fronteiras não lineares. Classificadores diferentes podem ainda ser combinados por votação, por média das probabilidades ou por \emph{stacking} \cite{wolpert1992}, em que um segundo classificador aprende a juntar as respostas dos primeiros.
+
+\subsection{Aplicação ao coração e limitações}
+
+Margeta \emph{et al.} \cite{margeta2011} segmentam o miocárdio em 4D com florestas de decisão em duas camadas. A primeira normaliza as intensidades e a posição, e a segunda faz a segmentação final. Em 90 volumes obtiveram um DSC médio por fatia de 0,50 e mediano de 0,60, com piores resultados na base e no ápex. O exemplo mostra a principal limitação desta família: cada voxel é decidido sem olhar para a decisão dos vizinhos, o que deixa manchas isoladas e buracos.
+
+A avaliação exige um cuidado próprio. Os píxeis de um mesmo paciente são muito parecidos, e por isso a divisão entre treino e teste tem de ser feita por paciente. Como o coração ocupa uma parte pequena da imagem, é também necessário equilibrar as classes no treino ou ajustar o limiar de decisão.
+
+\section{Campos de Markov e Cortes em Grafos}
+
+\subsection{Modelo}
+
+Um campo aleatório de Markov (MRF) junta a decisão de cada píxel à dos seus vizinhos. A segmentação $x$ é a que minimiza
+\begin{equation}
+  E(x)=\sum_p D_p(x_p)+\lambda\sum_{(p,q)\in\mathcal{N}}V_{pq}(x_p,x_q),
+  \label{eq:mrf}
+\end{equation}
+em que $D_p$ mede o custo de dar a classe $x_p$ ao píxel $p$, $V_{pq}$ penaliza classes diferentes em píxeis vizinhos e $\lambda$ equilibra os dois termos. O termo $D_p$ pode vir do histograma das intensidades ou de um classificador. Os modelos mais usados para $V_{pq}$ são o de Potts, com custo constante, e o sensível ao contraste, em que o custo diminui sobre os contornos da imagem.
+
+\subsection{Minimização}
+
+Com duas classes, esta energia pode ser representada num grafo. Cada píxel é um nó ligado aos vizinhos e a dois nós terminais, o objeto e o fundo, e o corte de menor custo que separa os terminais dá a segmentação ótima. Boykov e Jolly \cite{boykovjolly2001} usaram-no para segmentação interativa, com marcas do utilizador. Kolmogorov e Zabih \cite{kolmogorov2004} mostraram que energias podem ser minimizadas desta forma: em cada par de vizinhos, o custo de estarem de acordo não pode exceder o de estarem em desacordo.
+
+Com mais de duas classes, o problema deixa em geral de ter solução exata em tempo útil. O algoritmo \emph{alpha-expansion} \cite{boykov2001} resolve uma sequência de cortes binários. Em cada um, todos os píxeis podem manter a classe ou mudar para a classe $\alpha$, e repete-se até a energia deixar de descer. A solução fica a uma distância limitada do ótimo; com o modelo de Potts, a energia é no máximo o dobro da mínima. Comparado com uma \emph{snake}, muda muitos píxeis de uma só vez, pelo que depende menos do ponto de partida.
+
+\subsection{Aplicação ao coração}
+
+Lorenzo-Valdés \emph{et al.} \cite{lorenzo2004} combinam o algoritmo EM, um atlas probabilístico construído com 14 voluntários e um MRF no espaço e no tempo, que torna a segmentação mais consistente. No fim, mantêm só o maior componente ligado. Em 10 pacientes com cardiomiopatia hipertrófica, a correlação dos volumes com a segmentação manual foi de 0,93 no LV e de 0,94 no miocárdio.
+
+Grinias e Tziritas \cite{grinias2018} aplicam um MRF com quatro classes à base ACDC \cite{bernard2018}, a mesma de onde vêm os dados deste projeto. Segmentam primeiro a diástole, usam esse resultado para a sístole e suavizam o contorno exterior do miocárdio com \emph{splines}, porque é pouco nítido na imagem.
+
+O modelo de vizinhança dá regiões contínuas, mas não sabe que forma tem um coração. Por isso, vários trabalhos acrescentam a forma à energia. Mahapatra \cite{mahapatra2013} segmenta primeiro só com as intensidades e depois com um termo que descreve a forma por distâncias e histogramas de orientação, e obtém melhores resultados com a forma em 30 pacientes. Dangi \emph{et al.} \cite{dangi2017} alinham um atlas médio com a imagem e usam-no como forma \emph{a priori} em cortes sucessivos, primeiro na cavidade do LV e depois no miocárdio.
+
+\section{Modelos de Forma e Atlas}
+
+\subsection{Modelos estatísticos de forma e aparência}
+
+Os \textbf{modelos ativos de forma} (ASM) \cite{cootes1995} aprendem, em contornos anotados à mão, a forma média $\bar{x}$ e as principais maneiras de ela variar, obtidas por análise de componentes principais. Qualquer forma admissível escreve-se como
+\begin{equation}
+  x\approx\bar{x}+P\,b ,
+\end{equation}
+em que as colunas de $P$ são os modos de variação e $b$ os seus pesos, limitados aos valores observados no treino. Durante a segmentação, o modelo ajusta-se à imagem sem poder sair das formas plausíveis. Os \textbf{modelos ativos de aparência} (AAM) incluem também as intensidades no interior do contorno.
+
+Mitchell \emph{et al.} \cite{mitchell2001} combinam os dois, para evitar mínimos locais, e segmentam o LV e o RV em simultâneo. Treinaram com 102 imagens e testaram noutras 60, com erros médios de posição do contorno abaixo de 0,3~mm. Estes erros têm sinal, pelo que desvios para dentro e para fora se podem anular. O método foi significativamente melhor do que o AAM convencional ($p<0{,}001$). Van Assen \emph{et al.} \cite{vanassen2006} estendem o ASM a 3D, para dados com poucos cortes e em qualquer orientação.
+
+Estes modelos preenchem zonas sem contraste com uma forma plausível, o que nenhum dos métodos anteriores faz. Em troca, precisam de muitos contornos anotados com pontos correspondentes e adaptam-se mal a corações com formas ausentes do treino, o que é uma desvantagem em doentes.
+
+\subsection{Atlas}
+
+Um atlas é uma imagem com segmentação conhecida. Deforma-se até coincidir com a imagem nova, por registo, e a mesma deformação é aplicada às etiquetas. Com vários atlas, combinam-se as etiquetas propostas por cada um, o que reduz os erros de um registo isolado. Bai \emph{et al.} \cite{bai2013} comparam pequenas janelas de imagem para dar mais peso aos atlas mais parecidos em cada ponto, e usam as etiquetas para melhorar o registo. Em 28 pacientes obtiveram um DSC médio de 0,92 no LV, 0,89 no RV e 0,82 no miocárdio. O custo é computacional, porque cada imagem nova exige vários registos, e o resultado depende da semelhança entre os atlas e o doente.
+
+\section{Comparação}
+
+\begin{table}[H]
+  \centering\footnotesize
+  \caption{Famílias de métodos, por ordem crescente de informação prévia.}
+  \label{tab:familias}
+  \setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.15}
+  \begin{tabular}{p{2.7cm}p{3.1cm}p{4.3cm}p{4.3cm}}
+    \toprule
+    Família & Informação prévia & Ponto forte & Ponto fraco \\
+    \midrule
+    Limiar, regiões e morfologia & Quase nenhuma & Simples, rápida e sem treino & Músculos papilares; não distingue o LV do RV \\
+    Programação dinâmica & Centro e continuidade & Ótimo global, sem contorno inicial & Só formas simples à volta do centro \\
+    Contornos deformáveis & Suavidade & Contorno fechado e suave & Depende da inicialização \\
+    Classificação de píxeis & Exemplos anotados & Junta muitas características & Decide cada píxel sem os vizinhos \\
+    MRF e graph cuts & Vizinhança & Regiões contínuas, boa minimização & Sem forma, se não for acrescentada \\
+    Modelos de forma & Forma e variação & Preenche zonas sem contraste & Muitas anotações; formas invulgares \\
+    Atlas & Anatomia completa & Bons resultados nas três estruturas & Registo lento; depende dos atlas \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+A Tabela~\ref{tab:familias} resume as famílias. Estas não se excluem: a maior parte dos trabalhos citados combina duas ou três, como a localização por movimento seguida de programação dinâmica \cite{pednekar2006} ou um atlas com um MRF \cite{lorenzo2004}.
+
+Comparar números de artigos diferentes é arriscado, porque mudam os doentes, as fases, as métricas e até a definição das estruturas. As competições públicas resolvem parte do problema, ao avaliar todos os métodos nos mesmos dados. Na competição do RV de 2012 \cite{petitjean2015}, sete métodos automáticos e semiautomáticos foram comparados em 48 pacientes: três com atlas, dois com informação prévia de forma e dois guiados só pela imagem, com o movimento cardíaco. Os melhores chegaram a cerca de 80\% de DSC, com um erro máximo de contorno próximo de 1~cm, o que confirma a dificuldade desta estrutura.
+
+A própria segmentação de referência tem erro. Num estudo com 95 pacientes, Suinesiaputra \emph{et al.} \cite{suinesiaputra2014} juntaram segmentações manuais e automáticas do miocárdio do LV, e o consenso foi mais consistente do que qualquer das segmentações isoladas. Parte da diferença entre um método e a referência corresponde, por isso, a zonas em que os próprios especialistas discordam.
+
+\section{Relação com o Trabalho Desenvolvido}
+
+O sistema desenvolvido no projeto combina três das famílias descritas (Tabela~\ref{tab:relacao}). Localiza o coração pelo movimento e pela transformada de Hough, classifica cada píxel com um conjunto de modelos baseados em árvores e corrige o resultado com um MRF minimizado por graph cuts. Atinge 77,4\% de DSC médio em 40 pacientes: 70,6\% no RV, 77,3\% no MYO e 84,2\% no LV.
+
+\begin{table}[H]
+  \centering\footnotesize
+  \caption{Escolhas do projeto e trabalhos relacionados.}
+  \label{tab:relacao}
+  \setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.15}
+  \begin{tabular}{p{3.9cm}p{4.2cm}p{6.4cm}}
+    \toprule
+    Escolha no projeto & Ideia na literatura & Resultado medido no projeto \\
+    \midrule
+    Localização pelo movimento e Hough & Movimento \cite{lin2006,pednekar2006,grinias2018}; Hough \cite{duda1972} & Erro mediano de 4,1~mm e máximo de 13,8~mm \\
+    Posição relativa ao coração & Coordenadas só após alinhamento \cite{margeta2011} & DSC de 67,2\%, contra 57,4\% com coordenadas da imagem \\
+    \emph{Stacking} de três modelos & Combinação de classificadores \cite{wolpert1992} & +1,6 pontos sobre o melhor modelo individual \\
+    MRF com Potts & Vizinhança e graph cuts \cite{boykov2001,grinias2018} & +1,3 pontos, dos quais +2,8 no RV \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Na escala de Petitjean e Dacher \cite{petitjean2011}, o sistema usa pouca informação prévia: sabe onde está o coração, mas não conhece a sua forma. Os erros observados são coerentes com esta posição. O RV é a estrutura com pior resultado, e no ápex o DSC por fatia desce para 53,7\%. O sistema prevê ainda RV em fatias onde este já não existe, um erro que um modelo de forma ou um atlas teria meios para evitar. Bai \emph{et al.} \cite{bai2013} obtêm 0,89 no RV com um método de atlas. Os dados são outros, pelo que a diferença não pode ser atribuída só ao método, mas aponta no mesmo sentido.
+
+A ordem de dificuldade também tem paralelo na literatura: o RV é tratado como um problema próprio, com uma competição dedicada \cite{petitjean2015}, e a base e o ápex são também as zonas mais fracas em Margeta \emph{et al.} \cite{margeta2011}.
+
+\section{Conclusão}
+
+Os métodos clássicos de segmentação cardíaca distinguem-se sobretudo pela informação que acrescentam à imagem. Os que usam só intensidades resolvem os casos fáceis: neste projeto, a limiarização de Otsu chegou a 85,5\% de DSC no LV em diástole, mas falhou em muitos volumes de sístole. Os contornos deformáveis e os campos de Markov acrescentam continuidade, os classificadores acrescentam exemplos, e os modelos de forma e os atlas acrescentam anatomia, com maior custo de anotação ou de cálculo.
+
+O sistema desenvolvido fica a meio desta escala. A extensão que a literatura mais sustenta é juntar informação de forma aos graph cuts, como fazem Mahapatra \cite{mahapatra2013} e Dangi \emph{et al.} \cite{dangi2017}, por exemplo com um atlas simples alinhado pelo centro do coração, que já é detetado.
+
+\clearpage
+\small
+\setlength{\bibsep}{3pt}
+\bibliographystyle{unsrtnat}
+\bibliography{referencias}
+
+\end{document}
