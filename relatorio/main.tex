@@ -67,13 +67,13 @@
   {\large \curso}\par
   \vfill
   \begin{flushleft}
-    \textbf{Grupo XX:}\\ AXXXXXX, Nome\\ AXXXXXX, Nome
+    \textbf{Grupo [FALTA: número]:}\\{} [FALTA: número e nome]\\{} [FALTA: número e nome]
   \end{flushleft}
   \begin{flushright}
-    \textbf{Docentes:}\\ Nome do docente
+    \textbf{Docentes:}\\ {}[FALTA: docentes]
   \end{flushright}
   \vspace{0.6cm}
-  {\bfseries Braga, XX de janeiro de 2027}
+  {\bfseries Braga, [FALTA: dia] de janeiro de 2027}
 \end{titlepage}
 
 % Sem índice: o enunciado não o permite. Máximo 12 páginas.
@@ -81,46 +81,399 @@
 
 \section{Introdução}
 
+A segmentação do ventrículo direito (RV), do miocárdio (MYO) e do ventrículo esquerdo (LV) em ressonância magnética permite medir o volume das cavidades e a espessura da parede, usados no diagnóstico de várias doenças cardíacas. Feita à mão é demorada, e automatizá-la é difícil: há pouco contraste entre o miocárdio e os tecidos vizinhos, a anatomia varia entre doentes e outros órgãos têm um aspeto semelhante ao do coração. A revisão de Petitjean e Dacher \cite{petitjean2011} reúne 70 trabalhos sobre este problema e organiza-os pela quantidade de informação prévia que usam, desde a que só vem da imagem até modelos de forma do coração.
+
+Este trabalho desenvolve e avalia um sistema de segmentação com métodos clássicos de visão computacional, sem redes neuronais profundas. Cada píxel é descrito por um conjunto de características e classificado em fundo, RV, MYO ou LV. As quatro tarefas do projeto acrescentam-se umas às outras (Figura~\ref{fig:sistema}): definição das características (I), realimentação de erros no treino (II), combinação de classificadores (III) e modelação da vizinhança por um campo aleatório de Markov, resolvido com cortes em grafos (IV). Em cada tarefa testou-se uma alteração de cada vez, para medir o contributo de cada passo.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figuras/sistema.pdf}
+  \caption{Sistema final, da imagem à segmentação.}
+  \label{fig:sistema}
+\end{figure}
+
 \section{Dados e Protocolo de Avaliação}
-% Dados, validação cruzada por paciente, DSC, Recall, Precision, AUC
+\label{sec:protocolo}
+
+\textbf{Dados.} Usou-se um subconjunto da base ACDC \cite{bernard2018} com 50 pacientes, dos quais 40 têm segmentação de referência. Cada um tem dois volumes, em diástole e em sístole, o que dá 80 volumes de 6 a 13 fatias. A dimensão do píxel varia entre 0,83 e 1,92~mm, pelo que as distâncias foram sempre convertidas para milímetros.
+
+\textbf{Validação cruzada.} Os 40 pacientes foram divididos em 5 \emph{folds}, com 32 para treino e 8 para teste. As duas fases e todas as fatias de um paciente ficam sempre do mesmo lado: fatias do mesmo coração são muito parecidas, e separá-las daria resultados otimistas. Todas as tarefas usam a mesma divisão.
+
+Os parâmetros que dependem dos dados (limiares, erros a realimentar, pesos dos modelos, \emph{stacking} e peso da vizinhança) foram escolhidos só com os pacientes de treino, por uma segunda validação cruzada de 4 \emph{folds} dentro de cada conjunto de treino. Cada píxel de treino recebe assim uma previsão de um modelo que não viu esse paciente, chamada previsão \emph{out-of-fold} (OOF).
+
+\textbf{Métricas.} Com $VP$, $FP$ e $FN$ os verdadeiros positivos, falsos positivos e falsos negativos de uma estrutura num volume,
+\begin{equation}
+  \mathrm{DSC}=\frac{2\,VP}{2\,VP+FP+FN},\qquad
+  \mathrm{Recall}=\frac{VP}{VP+FN},\qquad
+  \mathrm{Precision}=\frac{VP}{VP+FP}.
+\end{equation}
+Calculou-se ainda a área sob a curva ROC (AUC) de cada estrutura contra as restantes classes. As métricas são calculadas por volume de teste, e as tabelas dão a média dos 80 volumes; o DSC médio é a média das três estruturas. Para comparar dois métodos usou-se o teste de Wilcoxon emparelhado sobre a média das duas fases de cada paciente ($n=40$). Os valores de $p$ não foram corrigidos para comparações múltiplas. Os classificadores são os da biblioteca \emph{scikit-learn} \cite{pedregosa2011}.
 
 \section{Espaço de Características (Tarefa I)}
 
+\subsection{Localização do coração}
+
+A aparência de um píxel não chega para saber se pertence ao coração, porque há gordura, sangue e músculo em toda a imagem. A versão inicial do sistema procurava o LV com o detetor de Canny \cite{canny1986} e a transformada de Hough circular \cite{duda1972}, mas em muitos pacientes o círculo escolhido estava noutro órgão. A nova versão parte de uma propriedade do coração, que é ser a estrutura que mais se move entre as duas fases:
+\begin{enumerate}
+  \item calcula-se $|\text{diástole}-\text{sístole}|$ nas fatias centrais, e o centro da zona com mais movimento dá uma primeira estimativa;
+  \item aplica-se Canny e Hough às duas fases, com raios entre 14 e 36~mm, e os votos perdem peso com a distância a essa estimativa;
+  \item escolhe-se o círculo com melhor combinação de votos e de contraste entre o interior claro (sangue) e o anel escuro (miocárdio).
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.93\linewidth]{figuras/localizacao.pdf}
+  \caption{Localização no \texttt{patient021}. À esquerda, o círculo da versão inicial (laranja, tracejado) e o da nova (azul). À direita, o movimento entre fases e a primeira estimativa do centro (cruz).}
+  \label{fig:localizacao}
+\end{figure}
+
+A referência só foi usada para medir o erro, ou seja, a distância ao centro real do LV. Na versão inicial, esse erro passava os 30~mm em 6 dos 40 pacientes na diástole e em 17 na sístole. Na nova não passa em nenhum: a mediana é 4,1~mm e o máximo 13,8~mm. A Figura~\ref{fig:localizacao} mostra um dos casos corrigidos.
+
+\subsection{Características}
+
+A intensidade de cada volume é ajustada entre os percentis 1 e 99, para que poucos píxeis muito brilhantes não comprimam o contraste do coração. Cada píxel é depois descrito por 20 características:
+\begin{itemize}
+  \item \textbf{aparência} (16): intensidade; média local gaussiana, módulo do gradiente e laplaciano em quatro escalas; desvio padrão local $5\times5$; e os dois valores próprios da matriz hessiana;
+  \item \textbf{posição relativa} (4): distância ao centro detetado, deslocamentos horizontal e vertical em relação a ele, em milímetros, e posição da fatia no volume (de 0 na base a 1 no ápex).
+\end{itemize}
+
+As escalas são obtidas em cascata, sem decimação, aplicando repetidamente um filtro gaussiano de $\sigma=1$ píxel. Como as variâncias se somam, $n$ passagens equivalem a $\sigma=\sqrt{n}$; guardaram-se os resultados de 1, 4, 16 e 64 passagens, ou seja, $\sigma=1$, 2, 4 e 8. A posição é sempre medida em relação ao coração, e não à imagem, pelo que não depende do sítio onde ele aparece. Margeta \emph{et al.} \cite{margeta2011} seguem o mesmo princípio: só usam coordenadas depois de alinhar os volumes com uma posição de referência.
+
+A Tabela~\ref{tab:ablacao} mostra o contributo de cada grupo. Este teste usou um Random Forest (RF) \cite{breiman2001} mais leve e 15\% dos píxeis de cada volume, pelo que serve para comparar configurações e não como resultado final. A aparência sozinha é insuficiente, e a distância ao centro é o que mais acrescenta. Os deslocamentos e a posição da fatia ajudam sobretudo o RV, que nestes dados fica sempre acima do centro do LV na imagem e diminui em direção ao ápex. Trocar a posição relativa pelas coordenadas absolutas da imagem baixa o DSC médio de 67,2\% para 57,4\%. Com a posição incluída, retirar só os gradientes, os laplacianos ou a escala $\sigma=8$ custa entre 0,6 e 1,1 pontos, o que indica que estas características são em parte redundantes.
+
+\begin{table}[H]
+  \centering
+  \caption{Contributo das características: DSC (\%) com um RF mais leve.}
+  \label{tab:ablacao}
+  \begin{tabular}{lcccc}
+    \toprule
+    Características & RV & MYO & LV & Médio \\
+    \midrule
+    Só aparência & 13,8 & 25,4 & 25,6 & 21,6 \\
+    + distância ao centro & 42,4 & 63,7 & 76,3 & 60,8 \\
+    + deslocamentos & 52,1 & 64,2 & 76,2 & 64,2 \\
+    + posição da fatia (conjunto final) & 59,2 & 65,6 & 76,9 & \textbf{67,2} \\
+    \midrule
+    Coordenadas absolutas em vez de relativas & 51,4 & 54,7 & 66,0 & 57,4 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Classificador, limiar de decisão e pós-processamento}
+
+O RF tem 100 árvores com profundidade máxima 15. De cada volume de treino retiraram-se 3200 píxeis, um de coração por cada dois de fundo. Nas imagens reais o coração ocupa só cerca de 4\% dos píxeis, e por isso o classificador prevê coração a mais. Corrigiu-se este efeito na decisão, em vez de no treino: a classe de cada píxel é
+\begin{equation}
+  \hat{c}=\arg\max_c\; w_c\,P(c),
+  \label{eq:limiar}
+\end{equation}
+com $w=1$ para o fundo. Baixar $w_c$ obriga a uma probabilidade maior para aceitar a estrutura $c$. Os três pesos foram escolhidos por máximo DSC nas previsões OOF e ficaram entre 0,19 e 0,38.
+
+No fim, preenchem-se os buracos do LV e do RV, removem-se manchas com menos de 20 píxeis e mantém-se só o maior aglomerado 3D. O fecho morfológico da versão inicial foi retirado, porque baixava o DSC.
+
+\begin{table}[H]
+  \centering
+  \caption{Resultados da Tarefa I com RF (\%, média de 80 volumes).}
+  \label{tab:tarefa1}
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{lccccccc}
+    \toprule
+    & \multicolumn{4}{c}{DSC} & \multicolumn{3}{c}{Médias} \\
+    Versão & RV & MYO & LV & Médio & Recall & Precision & AUC \\
+    \midrule
+    Características iniciais & 28,2 & 40,6 & 56,6 & 41,8 & 55,0 & 36,7 & 93,2 \\
+    Novas localização e características & 58,7 & 65,2 & 77,4 & 67,1 & 86,6 & 58,6 & 99,6 \\
+    + limiar e morfologia ajustados & 65,3 & 73,2 & 81,3 & \textbf{73,3} & 79,2 & 71,9 & 99,6 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+A Tabela~\ref{tab:tarefa1} resume a tarefa. A nova localização e as novas características sobem o DSC médio 25,3 pontos e melhoram 39 dos 40 pacientes ($p<0{,}001$). O ajuste da decisão acrescenta 6,2 pontos e melhora 33 pacientes ($p<0{,}001$): perde-se algum Recall, mas a Precision sobe de 58,6\% para 71,9\%. O AUC não muda, porque o limiar não altera as probabilidades.
+
 \section{Realimentação de Erros (Tarefa II)}
+
+Testou-se se o treino melhora quando inclui mais exemplos difíceis. Partindo dos 3200 píxeis por volume da Tarefa I, que são a base, acrescentaram-se:
+\begin{itemize}
+  \item \textbf{erros}: píxeis mal classificados nas previsões OOF dos pacientes de treino;
+  \item \textbf{fronteiras}: píxeis com um vizinho de outra classe na segmentação de referência;
+  \item \textbf{erros + fronteiras}: 500 de cada;
+  \item \textbf{aleatórios}: 1000 píxeis sorteados como os da base, para separar o efeito da escolha do efeito de ter mais dados.
+\end{itemize}
+Os erros têm de vir de previsões OOF. Um RF quase não erra nos píxeis com que foi treinado, e esses erros não representariam os que faz em pacientes novos. Os limiares da equação~(\ref{eq:limiar}) foram escolhidos de novo para cada variante.
+
+\begin{table}[H]
+  \centering
+  \caption{Efeito das amostras acrescentadas por volume (RF, \%). A diferença é a média por paciente em relação à base.}
+  \label{tab:tarefa2}
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{lccccccc}
+    \toprule
+    & \multicolumn{4}{c}{DSC} & \multicolumn{3}{c}{Comparação com a base} \\
+    Amostras acrescentadas & RV & MYO & LV & Médio & Dif. & Melhoram & $p$ \\
+    \midrule
+    Nenhuma (base) & 65,2 & 73,2 & 81,4 & 73,3 & -- & -- & -- \\
+    1000 aleatórias & 65,3 & 73,2 & 81,5 & 73,3 & +0,1 & 21/40 & 0,889 \\
+    500 fronteiras & 65,4 & 73,5 & 80,9 & 73,3 & 0,0 & 19/40 & 0,847 \\
+    1000 fronteiras & 64,8 & 73,5 & 80,4 & 72,9 & $-$0,4 & 17/40 & 0,221 \\
+    500 erros & 64,7 & 74,4 & 82,4 & 73,8 & +0,6 & 28/40 & 0,174 \\
+    1000 erros & 58,7 & 71,7 & 82,4 & 70,9 & $-$2,3 & 12/40 & 0,003 \\
+    500 erros + 500 fronteiras & 65,7 & 75,2 & 82,0 & \textbf{74,3} & +1,1 & 28/40 & 0,017 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+O resultado depende sobretudo da quantidade de erros (Tabela~\ref{tab:tarefa2}). Com 1000 por volume o DSC desce 2,3 pontos, e a maior perda é no RV. Com 500 há uma melhoria pequena, e a diferença entre as duas quantidades é clara: 2,9 pontos, com 36 dos 40 pacientes a melhorar ($p<0{,}001$). Uma explicação provável é que muitos erros estão em zonas ambíguas, onde a própria referência é discutível, e que em excesso distorcem as proporções que o classificador aprende. Mais píxeis aleatórios não mudam nada, o que mostra que a quantidade de dados não era o que limitava o RF. As fronteiras sozinhas também não.
+
+A combinação de 500 erros e 500 fronteiras foi a melhor variante e usou-se nas tarefas seguintes. O ganho é modesto: $p=0{,}017$ não resistiria a uma correção para as seis comparações da tabela, e a diferença para os 500 erros sozinhos não é significativa ($p=0{,}150$).
 
 \section{Ensembles (Tarefa III)}
 
+\subsection{Modelos e estratégias}
+
+Combinar modelos só compensa se errarem em sítios diferentes. Escolheram-se três topologias baseadas em árvores, treinadas com as mesmas amostras:
+\begin{itemize}
+  \item \textbf{RF} \cite{breiman2001}: árvores independentes, cada uma treinada com uma reamostragem dos dados;
+  \item \textbf{ExtraTrees} \cite{geurts2006}: semelhante, mas com pontos de corte sorteados, o que torna as árvores mais diferentes entre si;
+  \item \textbf{gradient boosting} \cite{friedman2001}: árvores construídas em sequência, em que cada uma corrige os erros das anteriores.
+\end{itemize}
+
+Compararam-se quatro estratégias: votação por maioria; média das probabilidades; média pesada, com pesos escolhidos em OOF; e \emph{stacking} \cite{wolpert1992}. No \emph{stacking}, uma regressão logística recebe as probabilidades dos três modelos, em logaritmo, e aprende quanto confiar em cada um para cada classe. É treinada só com previsões OOF, porque as que os modelos fazem no próprio treino são demasiado otimistas.
+
+\subsection{Resultados}
+
+\begin{table}[H]
+  \centering
+  \caption{Modelos individuais e ensembles (\%, média de 80 volumes). ``Melhoram'' conta os pacientes com DSC superior ao do gradient boosting. A votação não produz probabilidades, pelo que não tem AUC.}
+  \label{tab:tarefa3}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lccccccccc}
+    \toprule
+    & \multicolumn{4}{c}{DSC} & \multicolumn{3}{c}{Médias} & & \\
+    Modelo & RV & MYO & LV & Médio & Rec. & Prec. & AUC & Melhoram & $p$ \\
+    \midrule
+    RF & 65,7 & 75,2 & 82,0 & 74,3 & 79,2 & 73,4 & 99,6 & -- & -- \\
+    ExtraTrees & 67,3 & 74,5 & 80,8 & 74,2 & 80,3 & 72,9 & 99,6 & -- & -- \\
+    Gradient boosting & 64,3 & 75,7 & 83,6 & 74,5 & 78,4 & 74,1 & 99,7 & -- & -- \\
+    \midrule
+    Votação & 67,3 & 76,1 & 82,6 & 75,3 & 79,9 & 74,6 & -- & 24/40 & 0,087 \\
+    Média & 66,7 & 76,3 & 83,3 & 75,5 & 80,2 & 74,6 & 99,7 & 28/40 & 0,004 \\
+    Média pesada & 67,2 & 76,1 & 83,0 & 75,4 & 79,3 & 75,1 & 99,7 & 29/40 & 0,002 \\
+    \emph{Stacking} & 67,8 & 76,6 & 84,0 & \textbf{76,1} & 80,5 & 75,3 & 99,8 & 30/40 & $<$0,001 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Os três modelos são equivalentes no DSC médio (Tabela~\ref{tab:tarefa3}); as diferenças em relação ao RF não são significativas ($p\geq0{,}51$). Têm, no entanto, pontos fortes diferentes: o ExtraTrees é o melhor no RV e o gradient boosting no LV. Na zona do coração erram cerca de 30\% dos píxeis cada um, e discordam entre si em 15,0\% (RF e ExtraTrees) a 23,0\% (ExtraTrees e gradient boosting). É desta diferença que o ensemble tira partido.
+
+O \emph{stacking} foi a melhor estratégia, com mais 1,6 pontos do que o melhor modelo individual e mais 0,7 do que a média simples ($p=0{,}001$). A média pesada não melhorou a simples, e os pesos escolhidos mudaram de \emph{fold} para \emph{fold}, sinal de que nenhum modelo é claramente superior. O limite do ensemble está nos 17,7\% de píxeis da zona do coração em que os três modelos erram.
+
+A Figura~\ref{fig:roc} compara as curvas ROC do melhor modelo individual e do \emph{stacking}, com maior diferença no RV. O AUC é muito alto em todos os modelos, porque a maior parte da imagem é fundo fácil de classificar. Por isso distingue mal os métodos, e as conclusões baseiam-se no DSC.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figuras/roc.pdf}
+  \caption{Curvas ROC do melhor modelo individual e do melhor ensemble, com os píxeis de teste dos 5 \emph{folds}. A escala logarítmica amplia a zona com poucos falsos positivos.}
+  \label{fig:roc}
+\end{figure}
+
 \section{Graph Cuts (Tarefa IV)}
 
+\subsection{Modelo}
+
+Até aqui cada píxel é classificado sozinho, o que deixa manchas isoladas e contornos irregulares. Para ter em conta os vizinhos, modelou-se cada fatia como um campo aleatório de Markov (MRF), cuja segmentação $x$ minimiza a energia
+\begin{equation}
+  E(x)=\sum_{p} D_p(x_p)\;+\;\lambda\sum_{(p,q)\in\mathcal{N}} w_{pq}\,V(x_p,x_q).
+  \label{eq:energia}
+\end{equation}
+O termo de dados $D_p(c)=-\log\tilde{P}_p(c)$ penaliza contrariar o classificador, em que $\tilde{P}$ é a probabilidade depois de aplicados os pesos da equação~(\ref{eq:limiar}) e normalizada. O segundo termo penaliza classes diferentes em píxeis vizinhos, na vizinhança-8 $\mathcal{N}$, e $\lambda$ define a sua importância. Com $\lambda=0$ obtém-se a decisão da Tarefa III. Testaram-se três variantes:
+\begin{itemize}
+  \item \textbf{Potts}: $V=1$ se as classes forem diferentes, com $w_{pq}$ dependente só da distância $d_{pq}$ entre os dois píxeis ($w_{pq}=1/d_{pq}$);
+  \item \textbf{contraste}: o custo diminui quando há um contorno da imagem entre os dois píxeis, $w_{pq}=\exp\!\left(-(I_p-I_q)^2/2\beta\right)/d_{pq}$, com $\beta$ igual à média de $(I_p-I_q)^2$ na fatia;
+  \item \textbf{anatómica}: a anterior, com custo duplo quando o LV toca no fundo ou no RV, porque o miocárdio o envolve.
+\end{itemize}
+
+Com duas classes, o mínimo exato desta energia obtém-se com um corte mínimo num grafo \cite{kolmogorov2004}. Com quatro usou-se o algoritmo \emph{alpha-expansion} \cite{boykov2001}: para cada classe, um corte decide de uma só vez que píxeis mudam para ela, e repete-se até a energia deixar de descer. A implementação foi verificada em 60 grelhas de $2\times4$ píxeis, onde cada corte coincidiu com a melhor solução encontrada por pesquisa exaustiva.
+
+O peso $\lambda$ foi escolhido entre 0,25 e 8 nas previsões OOF. A Figura~\ref{fig:lambda} mostra que valores até 1 melhoram o resultado e que os mais altos o pioram. O valor escolhido foi sempre 0,5 ou 1.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.68\linewidth]{figuras/lambda.pdf}
+  \caption{DSC médio do \emph{stacking} com graph cuts em função de $\lambda$, nas previsões OOF dos pacientes de treino (média dos 5 \emph{folds}).}
+  \label{fig:lambda}
+\end{figure}
+
+\subsection{Resultados}
+
+\begin{table}[H]
+  \centering
+  \caption{Graph cuts sobre o melhor modelo individual e o melhor ensemble (\%, média de 80 volumes). ``Melhoram'' e $p$ comparam com a versão sem MRF.}
+  \label{tab:tarefa4}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lcccccccc}
+    \toprule
+    & \multicolumn{4}{c}{DSC} & \multicolumn{2}{c}{Médias} & & \\
+    Sistema & RV & MYO & LV & Médio & Rec. & Prec. & Melhoram & $p$ \\
+    \midrule
+    Gradient boosting & 64,3 & 75,7 & 83,6 & 74,5 & 78,4 & 74,1 & -- & -- \\
+    \quad + Potts & 67,1 & 76,6 & 84,1 & 75,9 & 77,1 & 77,8 & 32/40 & $<$0,001 \\
+    \quad + contraste & 66,5 & 76,8 & 83,3 & 75,6 & 77,5 & 76,9 & 31/40 & $<$0,001 \\
+    \quad + anatómica & 67,0 & 76,9 & 83,3 & 75,7 & 77,1 & 77,8 & 29/40 & $<$0,001 \\
+    \midrule
+    \emph{Stacking} & 67,8 & 76,6 & 84,0 & 76,1 & 80,5 & 75,3 & -- & -- \\
+    \quad + Potts & 70,6 & 77,3 & 84,2 & \textbf{77,4} & 78,8 & 79,0 & 28/40 & $<$0,001 \\
+    \quad + contraste & 69,2 & 77,2 & 83,2 & 76,5 & 79,7 & 76,9 & 28/40 & 0,004 \\
+    \quad + anatómica & 69,8 & 77,3 & 83,1 & 76,7 & 79,5 & 77,4 & 27/40 & 0,006 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Os graph cuts melhoram os dois classificadores nas três variantes (Tabela~\ref{tab:tarefa4}). No \emph{stacking}, o Potts acrescenta 1,3 pontos ao DSC médio, e o ganho vem quase todo do RV (+2,8). A Precision sobe 3,7 pontos e o Recall desce 1,7, ou seja, o corte remove mais falsos positivos do que perde píxeis corretos.
+
+O modelo mais simples foi o melhor no \emph{stacking}: fica 0,8 pontos acima da variante com contraste ($p=0{,}003$) e teve também o maior DSC nas previsões OOF dos cinco \emph{folds}. É possível que o contraste acrescente pouco por o gradiente já fazer parte das características. Como os cortes produzem classes e não probabilidades, o AUC do sistema final é o do \emph{stacking}.
+
 \section{Discussão}
-% Comparação entre métodos e com o estado da arte
+
+\subsection{Contributo de cada passo}
+
+\begin{table}[H]
+  \centering
+  \caption{Evolução do DSC médio (\%) ao longo do trabalho, por fase do ciclo cardíaco.}
+  \label{tab:evolucao}
+  \begin{tabular}{lccc}
+    \toprule
+    Passo & Diástole & Sístole & Médio \\
+    \midrule
+    Características iniciais, RF & 50,8 & 32,8 & 41,8 \\
+    Novas localização e características & 73,4 & 60,8 & 67,1 \\
+    Limiar e morfologia ajustados & 78,1 & 68,5 & 73,3 \\
+    Realimentação de erros e fronteiras & 78,9 & 69,8 & 74,3 \\
+    \emph{Stacking} de três modelos & 80,5 & 71,7 & 76,1 \\
+    Graph cuts (Potts) & \textbf{81,3} & \textbf{73,4} & \textbf{77,4} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+A maior parte do ganho vem da Tarefa I (Tabela~\ref{tab:evolucao}). Saber onde está o coração vale mais do que qualquer melhoria posterior do classificador, e as tarefas II a IV somam 4,1 pontos. A sístole é sempre pior do que a diástole: as cavidades são menores, e o mesmo número de píxeis errados pesa mais no DSC.
+
+\subsection{Onde o sistema falha}
+
+O DSC por fatia, nas que contêm as três estruturas, desce de 80,6\% no quinto mais próximo da base para 53,7\% no quinto do ápex, e o do RV de 74,6\% para 17,7\%. As piores fatias (Figura~\ref{fig:piores}, em anexo) são todas a última ou a penúltima do volume.
+
+Para saber quanto pesa cada erro no DSC do volume, corrigiu-se um tipo de cada vez com a referência. Corrigir todo o ápex daria no máximo mais 2,0 pontos, porque são fatias com poucos píxeis. Corrigir os erros até 2~mm das fronteiras daria mais 12,7: grande parte do que falta está em contornos deslocados cerca de um píxel. Há ainda um erro específico do RV, que é ser previsto em fatias onde não existe. Representa 26\% dos seus píxeis errados na sístole, contra 6\% na diástole, e nas duas fases cerca de 90\% ou mais destes píxeis estão na base.
+
+Testou-se dar ao RF a fase do ciclo, o movimento entre fases e as fatias vizinhas, para corrigir este último erro. As três informações juntas subiram o DSC médio 0,9 pontos, sem significado estatístico ($p=0{,}057$) e sem reduzir o RV previsto a mais, pelo que não foram adotadas.
+
+\subsection{Relação com o estado da arte}
+
+Margeta \emph{et al.} \cite{margeta2011} também classificam cada voxel com florestas de decisão. Obtiveram um DSC médio por fatia de 0,50 no miocárdio, em 90 volumes, e apontam as manchas isoladas e os buracos como consequência de decidir cada voxel sem os vizinhos. É essa limitação que a Tarefa IV aborda.
+
+Os graph cuts já foram usados em ressonância cardíaca com informação de forma. Mahapatra \cite{mahapatra2013} obteve DSC de 84\% a 85\% só com intensidades e cerca de 92\% ao acrescentar a forma, e Dangi \emph{et al.} \cite{dangi2017} usam um atlas para o mesmo fim. Grinias e Tziritas \cite{grinias2018} aplicam um MRF de quatro classes à base ACDC e relatam melhores resultados no LV do que no RV e no miocárdio, o que coincide com a ordem do LV e do RV neste trabalho. Estes valores não são diretamente comparáveis com os da Tabela~\ref{tab:evolucao}, porque os dados e os protocolos são diferentes. Na organização de Petitjean e Dacher \cite{petitjean2011}, este sistema usa pouca informação prévia: só a posição relativa ao coração. Os ganhos relatados com graph cuts sugerem que a informação de forma é o que mais falta ao sistema: a variante anatómica só penaliza contactos entre classes e não descreve a forma do ventrículo.
+
+\subsection{Limitações}
+
+Os limiares e pesos foram escolhidos só no treino, mas a escolha entre variantes (amostras, ensemble e tipo de MRF) teve em conta os resultados nos mesmos 40 pacientes, pelo que os 77,4\% podem ser ligeiramente otimistas. Um conjunto de teste independente resolveria a dúvida. O sistema precisa das duas fases para localizar o coração, trata cada fatia quase isoladamente e não decide se uma fatia contém coração: das 25 fatias sem nenhuma estrutura na referência, 24 tiveram alguma previsão.
 
 \section{Conclusão}
 
-% Exemplo de tabela (descomentar e preencher com resultados reais)
-% \begin{table}[H]
-%   \centering
-%   \caption{Resultados por estrutura.}
-%   \begin{tabular}{lccc}
-%     \toprule
-%     Estrutura & DSC (\%) & Precision (\%) & Recall (\%) \\
-%     \midrule
-%     RV  & & & \\
-%     MYO & & & \\
-%     LV  & & & \\
-%     \bottomrule
-%   \end{tabular}
-% \end{table}
+Desenvolveu-se um sistema de segmentação do coração com métodos clássicos que atinge 77,4\% de DSC médio em 40 pacientes: 70,6\% no RV, 77,3\% no MYO e 84,2\% no LV.
+
+A localização pelo movimento e as características de posição relativa foram a contribuição mais importante, seguidas do ajuste do limiar. A realimentação de erros só ajudou em pequena quantidade. O \emph{stacking} melhorou o melhor modelo individual em 1,6 pontos, por os modelos errarem em píxeis diferentes, e os graph cuts acrescentaram 1,3, sobretudo no RV.
+
+Como trabalho futuro, os resultados apontam para a inclusão de informação de forma no MRF e para um passo que decida que estruturas existem em cada fatia, o que evitaria prever o RV acima da base.
 
 % ============ Não contam para as 12 páginas ============
 \clearpage
-% \bibliographystyle{unsrtnat}   % descomentar quando houver \cite
-% \bibliography{referencias}
+\small
+\setlength{\bibsep}{3pt}
+\bibliographystyle{unsrtnat}
+\bibliography{referencias}
+\normalsize
 
 \clearpage
 \appendix
 \section{Curvas ROC e AUC}
+
+A Figura~\ref{fig:roclinear} mostra as curvas da Figura~\ref{fig:roc} em escala linear. A Tabela~\ref{tab:auc} dá o AUC de todos os modelos que produzem probabilidades, com os píxeis de teste dos 5 \emph{folds} em conjunto.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figuras/roc_linear.pdf}
+  \caption{Curvas ROC do melhor modelo individual e do melhor ensemble, em escala linear.}
+  \label{fig:roclinear}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{AUC por estrutura.}
+  \label{tab:auc}
+  \begin{tabular}{lccc}
+    \toprule
+    Modelo & RV & MYO & LV \\
+    \midrule
+    RF & 0,9940 & 0,9962 & 0,9988 \\
+    ExtraTrees & 0,9942 & 0,9958 & 0,9986 \\
+    Gradient boosting (melhor individual) & 0,9945 & 0,9967 & 0,9991 \\
+    Média & 0,9952 & 0,9967 & 0,9990 \\
+    Média pesada & 0,9952 & 0,9966 & 0,9990 \\
+    \emph{Stacking} (melhor ensemble) & 0,9962 & 0,9972 & 0,9992 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\clearpage
 \section{Melhores e Piores Slices}
+
+As fatias são do sistema final (\emph{stacking} com Potts). Foram escolhidas pelo DSC médio, uma por paciente, entre as que têm RV, MYO e LV na referência.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[height=0.78\textheight]{figuras/fatias_melhores.pdf}
+  \caption{Melhores fatias. São a segunda ou a terceira a contar da base.}
+  \label{fig:melhores}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[height=0.8\textheight]{figuras/fatias_piores.pdf}
+  \caption{Piores fatias. No \texttt{patient017} a aquisição termina antes do ápex, com o coração ainda grande.}
+  \label{fig:piores}
+\end{figure}
+
+\clearpage
 \section{Métricas por Imagem de Teste}
+
+Cada volume foi avaliado no \emph{fold} em que o paciente estava no teste. Valores em percentagem. No sistema final, o AUC é o do \emph{stacking}.
+
+\begin{table}[H]
+  \centering\footnotesize
+  \caption{Métricas por paciente do sistema final (\emph{stacking} com Potts), em diástole.}
+  \label{tab:vol_final_diastole}
+  \setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{0.93}
+  \input{tabelas/volumes_final_diastole}
+\end{table}
+
+\begin{table}[H]
+  \centering\footnotesize
+  \caption{Métricas por paciente do sistema final (\emph{stacking} com Potts), em sístole.}
+  \label{tab:vol_final_sistole}
+  \setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{0.93}
+  \input{tabelas/volumes_final_sistole}
+\end{table}
+
+\begin{table}[H]
+  \centering\footnotesize
+  \caption{Métricas por paciente do melhor modelo individual (gradient boosting), em diástole.}
+  \label{tab:vol_hgb_diastole}
+  \setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{0.93}
+  \input{tabelas/volumes_hgb_diastole}
+\end{table}
+
+\begin{table}[H]
+  \centering\footnotesize
+  \caption{Métricas por paciente do melhor modelo individual (gradient boosting), em sístole.}
+  \label{tab:vol_hgb_sistole}
+  \setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{0.93}
+  \input{tabelas/volumes_hgb_sistole}
+\end{table}
 
 \end{document}

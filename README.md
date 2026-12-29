@@ -19,10 +19,11 @@ Correr os scripts a partir de qualquer pasta, por exemplo `python tarefa1/valida
 | `tarefa4/mrf.py` | Energia do MRF e minimização por alpha-expansion (testes em `testar_mrf.py`) |
 | `tarefa4/graph_cuts_cv.py` | Graph cuts sobre o gradient boosting e o stacking |
 | `tarefa4/guardar_segmentacoes.py` | Guarda as segmentações de teste do melhor sistema |
+| `tarefa4/analise_erros.py` | Quanto pesa cada tipo de erro no DSC do melhor sistema |
 | `tarefa4/figuras_fatias.py` | Figuras das melhores e piores fatias; DSC da base ao ápex |
 | `resultados/tarefaN/` | Resultados gerados pelos scripts (CSV) |
 | `arquivo_exploracao/` | Visualizações e versões antigas (3 pacientes); não usar para resultados |
-| `relatorio/` | Relatório em LaTeX |
+| `relatorio/` | Relatório em LaTeX (`main.tex`) e PDF compilado; `gerar_figuras.py` cria as figuras e as tabelas do anexo |
 | `reduced_set/`, `mini_ACDC/` | Dados |
 
 O `tarefa3/hierarquico_rv_cv.py` ainda usa as características originais e só a diástole.

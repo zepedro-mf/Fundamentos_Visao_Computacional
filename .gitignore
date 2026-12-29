@@ -17,3 +17,10 @@ Thumbs.db
 # Imagens ou gráficos guardados localmente
 *.png
 *.jpg
+
+# Ficheiros auxiliares do LaTeX
+relatorio/*.aux
+relatorio/*.bbl
+relatorio/*.blg
+relatorio/*.log
+relatorio/*.out
